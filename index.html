@@ -1,0 +1,2572 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>CaféGest Top Mark DISTRIBUTION— Sync Multi-Appareils</title>
+<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@600;700;900&family=DM+Sans:wght@300;400;500;600&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<!-- Firebase SDK -->
+<script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-database-compat.js"></script>
+<style>
+:root {
+  --espresso:#0d0806;--roast:#1a0f08;--mahogany:#2c1810;--bark:#3d2015;
+  --sienna:#6b3821;--amber:#c8860a;--gold:#d4a017;--cream:#f5e6d3;
+  --latte:#c4a882;--muted:#7a6050;--success:#4caf7d;--danger:#e05252;
+  --warning:#e8a020;--info:#5b9bd5;--card:#1f1008;--border:#3d2015;
+  --sync-ok:#4caf7d;--sync-busy:#e8a020;--sync-err:#e05252;
+}
+*{margin:0;padding:0;box-sizing:border-box}
+html,body{height:100%}
+body{font-family:'DM Sans',sans-serif;background:var(--espresso);color:var(--cream);height:100vh;display:flex;flex-direction:column;overflow:hidden}
+
+/* ========== SYNC BAR ========== */
+#sync-bar{background:var(--roast);border-bottom:1px solid var(--border);height:32px;display:flex;align-items:center;justify-content:space-between;padding:0 16px;flex-shrink:0;font-size:0.72rem}
+#sync-status{display:flex;align-items:center;gap:6px}
+#sync-dot{width:8px;height:8px;border-radius:50%;background:var(--sync-busy);animation:pulse 1.5s infinite}
+#sync-dot.ok{background:var(--sync-ok);animation:none}
+#sync-dot.err{background:var(--sync-err);animation:none}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:0.4}}
+#sync-text{color:var(--muted)}
+#sync-actions{display:flex;gap:8px}
+.sync-btn{background:none;border:1px solid var(--border);border-radius:4px;color:var(--latte);padding:2px 8px;font-size:0.68rem;cursor:pointer}
+.sync-btn:hover{background:var(--mahogany);color:var(--cream)}
+#last-sync{color:var(--muted);font-size:0.65rem}
+
+/* ========== LAYOUT ========== */
+#app-body{flex:1;display:flex;overflow:hidden}
+#sidebar{width:220px;background:var(--roast);border-right:1px solid var(--border);display:flex;flex-direction:column;flex-shrink:0;height:100%;overflow-y:auto;transition:width 0.3s,transform 0.3s}
+.sidebar-logo{padding:20px 16px 14px;border-bottom:1px solid var(--border)}
+.sidebar-logo h1{font-family:'Playfair Display',serif;font-size:1.2rem;color:var(--gold);line-height:1.2}
+.sidebar-logo span{font-size:0.65rem;color:var(--muted);letter-spacing:2px;text-transform:uppercase}
+.nav-section{padding:6px 0}
+.nav-label{font-size:0.6rem;letter-spacing:2px;text-transform:uppercase;color:var(--muted);padding:10px 16px 3px}
+.nav-item{display:flex;align-items:center;gap:8px;padding:9px 16px;cursor:pointer;color:var(--latte);font-size:0.82rem;font-weight:500;transition:all 0.2s;border-left:3px solid transparent;-webkit-tap-highlight-color:transparent}
+.nav-item:hover,.nav-item:active{background:var(--mahogany);color:var(--cream)}
+.nav-item.active{background:var(--mahogany);color:var(--gold);border-left-color:var(--amber)}
+.nav-item svg{width:15px;height:15px;flex-shrink:0}
+#main{flex:1;display:flex;flex-direction:column;height:100%;overflow:hidden}
+#topbar{background:var(--roast);border-bottom:1px solid var(--border);padding:0 20px;height:50px;display:flex;align-items:center;justify-content:space-between;flex-shrink:0}
+#topbar-title{font-family:'Playfair Display',serif;font-size:1rem;color:var(--cream)}
+.topbar-right{display:flex;gap:8px;align-items:center}
+#content{flex:1;overflow-y:auto;padding:18px 20px}
+
+/* ========== CARDS ========== */
+.kpi-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:12px;margin-bottom:18px}
+.kpi-card{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:16px;position:relative;overflow:hidden}
+.kpi-card::before{content:'';position:absolute;top:0;right:0;width:50px;height:50px;border-radius:0 10px 0 50px;opacity:0.15}
+.kpi-card.amber::before{background:var(--amber)}.kpi-card.success::before{background:var(--success)}
+.kpi-card.danger::before{background:var(--danger)}.kpi-card.info::before{background:var(--info)}
+.kpi-label{font-size:0.68rem;text-transform:uppercase;letter-spacing:1px;color:var(--muted);margin-bottom:6px}
+.kpi-value{font-size:1.5rem;font-weight:700;color:var(--cream);line-height:1}
+.kpi-sub{font-size:0.72rem;color:var(--muted);margin-top:5px}
+.kpi-icon{position:absolute;top:14px;right:14px;font-size:1.2rem;opacity:0.5}
+
+/* ========== PANEL ========== */
+.grid-2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.grid-3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:14px}
+.panel{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:16px;margin-bottom:14px}
+.panel-header{display:flex;align-items:center;justify-content:space-between;margin-bottom:14px}
+.panel-title{font-family:'Playfair Display',serif;font-size:0.95rem;color:var(--gold)}
+.table-wrap{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:0.8rem}
+thead th{text-align:left;padding:9px 10px;border-bottom:1px solid var(--border);color:var(--muted);font-size:0.67rem;text-transform:uppercase;letter-spacing:1px;font-weight:600}
+tbody tr{border-bottom:1px solid #1f1008;transition:background 0.15s;cursor:pointer}
+tbody tr:hover{background:var(--mahogany)}
+tbody td{padding:9px 10px;color:var(--latte)}
+tbody td strong{color:var(--cream)}
+.badge{display:inline-flex;align-items:center;padding:2px 7px;border-radius:20px;font-size:0.67rem;font-weight:600}
+.badge-success{background:#0d2e1c;color:var(--success);border:1px solid #1a5e38}
+.badge-danger{background:#2e0d0d;color:var(--danger);border:1px solid #5e1a1a}
+.badge-warning{background:#2e1d00;color:var(--warning);border:1px solid #5e3a00}
+.badge-info{background:#0d1e2e;color:var(--info);border:1px solid #1a3a5e}
+.badge-muted{background:var(--mahogany);color:var(--muted);border:1px solid var(--border)}
+.btn{display:inline-flex;align-items:center;gap:5px;padding:7px 14px;border-radius:7px;font-family:'DM Sans',sans-serif;font-size:0.8rem;font-weight:600;cursor:pointer;border:none;transition:all 0.2s;-webkit-tap-highlight-color:transparent}
+.btn-primary{background:var(--amber);color:#0d0806}.btn-primary:hover{background:var(--gold)}
+.btn-ghost{background:transparent;color:var(--latte);border:1px solid var(--border)}.btn-ghost:hover{background:var(--mahogany);color:var(--cream)}
+.btn-danger{background:#5e1a1a;color:var(--danger);border:1px solid #7a2222}
+.btn-sm{padding:5px 10px;font-size:0.72rem}
+.btn-icon{width:30px;height:30px;padding:0;justify-content:center;background:var(--mahogany);border:1px solid var(--border);color:var(--latte);border-radius:7px;cursor:pointer;font-size:0.85rem}
+.btn-icon:hover{background:var(--sienna);color:var(--cream)}
+.search-bar{display:flex;gap:8px;align-items:center;margin-bottom:14px;flex-wrap:wrap}
+.search-input{background:var(--mahogany);border:1px solid var(--border);border-radius:7px;padding:7px 11px;color:var(--cream);font-family:'DM Sans',sans-serif;font-size:0.8rem;flex:1;min-width:160px}
+.search-input:focus{outline:none;border-color:var(--amber)}
+.search-input::placeholder{color:var(--muted)}
+select.search-input{min-width:130px;flex:0}
+.modal-overlay{display:none;position:fixed;inset:0;background:rgba(0,0,0,0.75);z-index:1000;align-items:center;justify-content:center}
+.modal-overlay.open{display:flex}
+.modal{background:var(--roast);border:1px solid var(--border);border-radius:14px;width:92%;max-width:660px;max-height:90vh;overflow-y:auto}
+.modal-header{padding:18px 22px;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between}
+.modal-title{font-family:'Playfair Display',serif;font-size:1.05rem;color:var(--gold)}
+.modal-body{padding:22px}
+.modal-footer{padding:14px 22px;border-top:1px solid var(--border);display:flex;justify-content:flex-end;gap:8px}
+.form-row{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:12px}
+.form-group{margin-bottom:12px}
+.form-group.full{grid-column:1/-1}
+label{display:block;font-size:0.72rem;color:var(--muted);margin-bottom:4px;text-transform:uppercase;letter-spacing:0.5px}
+input,select,textarea{width:100%;background:var(--mahogany);border:1px solid var(--border);border-radius:7px;padding:8px 11px;color:var(--cream);font-family:'DM Sans',sans-serif;font-size:0.82rem}
+input:focus,select:focus,textarea:focus{outline:none;border-color:var(--amber)}
+textarea{resize:vertical;min-height:60px}
+select option{background:var(--mahogany)}
+.alert{padding:9px 12px;border-radius:7px;font-size:0.8rem;margin-bottom:10px}
+.alert-danger{background:#2e0d0d;color:var(--danger);border:1px solid #5e1a1a}
+.alert-warning{background:#2e1d00;color:var(--warning);border:1px solid #5e3a00}
+.alert-success{background:#0d2e1c;color:var(--success);border:1px solid #1a5e38}
+.alert-info{background:#0d1e2e;color:var(--info);border:1px solid #1a3a5e}
+.facture-preview{background:#fff;color:#222;padding:36px;border-radius:8px;font-family:'DM Sans',sans-serif}
+.facture-preview *{color:#222}
+.facture-table th,.facture-table td{padding:7px 10px;border:1px solid #ddd;font-size:0.82rem}
+.facture-table th{background:#f5f5f5}
+.lines-table{width:100%;border-collapse:collapse;margin:10px 0}
+.lines-table th{background:var(--mahogany);padding:7px 9px;font-size:0.68rem;text-align:left;color:var(--muted);text-transform:uppercase}
+.lines-table td{padding:5px 7px;border-bottom:1px solid var(--border)}
+.lines-table td input,.lines-table td select{padding:5px 7px;font-size:0.77rem}
+.stat-row{display:flex;justify-content:space-between;align-items:center;padding:9px 0;border-bottom:1px solid var(--border)}
+.stat-row:last-child{border-bottom:none}
+::-webkit-scrollbar{width:5px;height:5px}
+::-webkit-scrollbar-track{background:var(--roast)}
+::-webkit-scrollbar-thumb{background:var(--sienna);border-radius:3px}
+.chart-box{position:relative;height:200px}
+.divider{border:none;border-top:1px solid var(--border);margin:14px 0}
+.empty-state{text-align:center;padding:40px 16px;color:var(--muted)}
+.empty-state .icon{font-size:2.2rem;margin-bottom:10px;opacity:0.4}
+.actions{display:flex;gap:5px}
+.tag{display:inline-block;padding:1px 5px;border-radius:4px;font-size:0.65rem;background:var(--bark);color:var(--latte)}
+.summary-row{background:var(--mahogany);font-weight:700}
+.summary-row td{color:var(--cream) !important;padding:10px}
+#toast{position:fixed;bottom:20px;right:20px;z-index:9999;display:flex;flex-direction:column;gap:6px}
+.toast-item{background:var(--mahogany);border:1px solid var(--border);border-radius:7px;padding:10px 16px;font-size:0.8rem;color:var(--cream);animation:slideIn .3s ease;min-width:190px}
+.toast-item.success{border-left:3px solid var(--success)}.toast-item.error{border-left:3px solid var(--danger)}
+@keyframes slideIn{from{transform:translateX(100%);opacity:0}to{transform:translateX(0);opacity:1}}
+.caisse-solde{font-size:2.2rem;font-weight:700;font-family:'Playfair Display',serif;color:var(--gold)}
+
+/* ========== LOGIN SCREEN ========== */
+#login-screen{position:fixed;inset:0;background:var(--espresso);z-index:5000;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:20px}
+#login-screen.hidden{display:none}
+.login-box{background:var(--roast);border:1px solid var(--border);border-radius:16px;padding:36px 32px;width:92%;max-width:380px}
+.login-logo{text-align:center;font-family:'Playfair Display',serif;font-size:1.8rem;color:var(--gold);margin-bottom:6px}
+.login-sub{text-align:center;font-size:0.75rem;color:var(--muted);margin-bottom:24px;letter-spacing:1px;text-transform:uppercase}
+.login-role-tabs{display:flex;gap:8px;margin-bottom:18px}
+.login-role-tab{flex:1;padding:8px;border-radius:7px;border:1px solid var(--border);background:var(--mahogany);color:var(--muted);font-size:0.8rem;font-weight:600;cursor:pointer;text-align:center;transition:all 0.2s}
+.login-role-tab.active{background:var(--amber);color:#0d0806;border-color:var(--amber)}
+.login-error{background:#2e0d0d;color:var(--danger);border:1px solid #5e1a1a;border-radius:7px;padding:8px 12px;font-size:0.8rem;margin-bottom:10px;display:none}
+
+/* ========== VENDOR DASHBOARD ========== */
+.vendor-header{background:linear-gradient(135deg,var(--sienna),var(--bark));border-radius:12px;padding:20px;margin-bottom:16px;display:flex;align-items:center;justify-content:space-between}
+.vendor-name{font-family:'Playfair Display',serif;font-size:1.3rem;color:var(--gold)}
+.vendor-badge{background:rgba(0,0,0,0.3);border-radius:20px;padding:4px 12px;font-size:0.72rem;color:var(--cream)}
+.vendor-kpi-row{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin-bottom:14px}
+
+/* ========== ADMIN PANEL ========== */
+.rights-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
+.right-item{display:flex;align-items:center;gap:8px;padding:8px 10px;background:var(--mahogany);border-radius:6px;border:1px solid var(--border)}
+.right-item label{margin:0;font-size:0.78rem;color:var(--latte);text-transform:none;letter-spacing:0;cursor:pointer}
+.right-item input[type=checkbox]{width:auto;cursor:pointer}
+.user-card{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:14px;display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}
+.user-info{display:flex;align-items:center;gap:12px}
+.user-avatar{width:40px;height:40px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:1.1rem;font-weight:700;background:var(--sienna);color:var(--cream);flex-shrink:0}
+.user-avatar.admin{background:var(--amber);color:#0d0806}
+.role-badge{display:inline-block;padding:2px 8px;border-radius:20px;font-size:0.65rem;font-weight:700}
+.role-admin{background:#2e1d00;color:var(--warning);border:1px solid #5e3a00}
+.role-vendor{background:#0d1e2e;color:var(--info);border:1px solid #1a3a5e}
+.role-viewer{background:var(--mahogany);color:var(--muted);border:1px solid var(--border)}
+
+/* ========== MOBILE OVERLAY ========== */
+#mob-overlay{display:none;position:fixed;inset:0;background:rgba(0,0,0,0.5);z-index:300}
+#mob-menu-btn{display:none;background:none;border:none;color:var(--latte);font-size:1.3rem;cursor:pointer;padding:4px}
+
+/* ========== LOADING OVERLAY ========== */
+#loading-overlay{position:fixed;inset:0;background:var(--espresso);z-index:2000;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px}
+#loading-overlay.hidden{display:none}
+.loading-logo{font-family:'Playfair Display',serif;font-size:2rem;color:var(--gold)}
+.loading-spinner{width:40px;height:40px;border:3px solid var(--border);border-top-color:var(--amber);border-radius:50%;animation:spin 0.8s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.loading-msg{font-size:0.8rem;color:var(--muted)}
+
+/* ========== DEVICE BADGE ========== */
+.device-badge{font-size:0.65rem;background:var(--bark);color:var(--latte);border:1px solid var(--border);border-radius:4px;padding:2px 6px}
+
+/* ========== RESPONSIVE ========== */
+@media(max-width:768px){
+  #sidebar{position:fixed;left:0;top:0;bottom:0;z-index:400;transform:translateX(-100%);width:240px}
+  #sidebar.open{transform:translateX(0)}
+  #mob-overlay.show{display:block}
+  #mob-menu-btn{display:block}
+  .grid-2,.grid-3{grid-template-columns:1fr}
+  .form-row{grid-template-columns:1fr}
+  #content{padding:12px 14px}
+  .kpi-grid{grid-template-columns:1fr 1fr}
+}
+/* PDA FalconX3+ (320-480px range, touch-friendly) */
+@media(max-width:480px){
+  #sync-bar{height:28px}
+  #sync-bar .device-badge{display:none}
+  .kpi-grid{grid-template-columns:1fr 1fr;gap:8px}
+  .kpi-card{padding:12px}
+  .kpi-value{font-size:1.2rem}
+  .btn{padding:9px 14px;font-size:0.82rem}/* larger tap targets */
+  .btn-icon{width:36px;height:36px;font-size:1rem}
+  .nav-item{padding:12px 16px;font-size:0.88rem}/* PDA touch */
+  thead th{padding:8px 6px;font-size:0.6rem}
+  tbody td{padding:9px 6px;font-size:0.78rem}
+  .modal{width:98%;max-height:95vh}
+  table{font-size:0.75rem}
+  #topbar{height:46px;padding:0 14px}
+  .search-bar{gap:6px}
+  .search-input{padding:9px 10px;font-size:0.82rem}
+}
+@media print{body{background:#fff}#sidebar,#topbar,#sync-bar,.no-print{display:none}#content{padding:0}}
+</style>
+</head>
+<body>
+
+<!-- LOGIN SCREEN -->
+<div id="login-screen">
+  <div class="login-box">
+    <div class="login-logo">☕ CaféGest Top Mark Distribution</div>
+    <div class="login-sub">Connexion sécurisée</div>
+    <div class="login-role-tabs">
+      <div class="login-role-tab active" onclick="setLoginRole('admin')" id="tab-admin">👑 Admin</div>
+      <div class="login-role-tab" onclick="setLoginRole('vendeur')" id="tab-vendeur">🧑‍💼 Vendeur</div>
+    </div>
+    <div id="login-error" class="login-error"></div>
+    <div class="form-group">
+      <label>Identifiant</label>
+      <input id="login-username" type="text" placeholder="Nom d'utilisateur" autocomplete="off">
+    </div>
+    <div class="form-group">
+      <label>Mot de passe</label>
+      <input id="login-password" type="password" placeholder="••••••••" onkeydown="if(event.key==='Enter')doLogin()">
+    </div>
+    <button class="btn btn-primary" style="width:100%;margin-top:4px" onclick="doLogin()">🔓 Se connecter</button>
+    <div style="text-align:center;margin-top:12px;font-size:0.68rem;color:var(--muted)">Admin par défaut: admin / admin123</div>
+  </div>
+</div>
+
+<!-- LOADING -->
+
+<div id="loading-overlay">
+  <div class="loading-logo">☕ CaféGest Top Mark Distribution</div>
+  <div class="loading-spinner"></div>
+  <div class="loading-msg" id="loading-msg">Connexion au stockage partagé…</div>
+</div>
+
+<!-- SYNC BAR -->
+<div id="sync-bar">
+  <div id="sync-status">
+    <div id="sync-dot"></div>
+    <span id="sync-text">Synchronisation…</span>
+    <span class="device-badge" id="device-name">—</span>
+  </div>
+  <div id="sync-actions">
+    <span id="last-sync"></span>
+    <button class="sync-btn" onclick="forcSync()" title="Forcer la synchronisation">↺ Sync</button>
+    <button class="sync-btn" onclick="exportAllData()" title="Exporter toutes les données">⬇ Export</button>
+    <button class="sync-btn" onclick="showImportModal()" title="Importer des données">⬆ Import</button>
+  </div>
+</div>
+
+<!-- APP BODY -->
+<div id="app-body">
+  <!-- SIDEBAR -->
+  <nav id="sidebar">
+    <div class="sidebar-logo">
+      <h1>☕ CaféGest Top Mark DISTRIBUTION</h1>
+      <span>Sync Multi-Appareils</span>
+    </div>
+    <div class="nav-section">
+      <div class="nav-label">Principal</div>
+      <div class="nav-item active" data-page="dashboard">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
+        Tableau de bord
+      </div>
+      <div class="nav-item" data-page="mon-tableau" style="display:none">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="4"/><path d="M4 20c0-4 3.6-7 8-7s8 3 8 7"/></svg>
+        Mon Tableau
+      </div>
+    </div>
+    <div class="nav-section">
+      <div class="nav-label">Stock</div>
+      <div class="nav-item" data-page="produits">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg>
+        Produits & Stock
+      </div>
+      <div class="nav-item" data-page="mouvements">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 6 13.5 15.5 8.5 10.5 1 18"/><polyline points="17 6 23 6 23 12"/></svg>
+        Mouvements Stock
+      </div>
+    </div>
+    <div class="nav-section">
+      <div class="nav-label">Commercial</div>
+      <div class="nav-item" data-page="clients">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+        Clients
+      </div>
+      <div class="nav-item" data-page="ventes">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+        Factures Ventes
+      </div>
+      <div class="nav-item" data-page="fournisseurs">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="1" y="3" width="15" height="13"/><polygon points="16 8 20 8 23 11 23 16 16 16 16 8"/><circle cx="5.5" cy="18.5" r="2.5"/><circle cx="18.5" cy="18.5" r="2.5"/></svg>
+        Fournisseurs
+      </div>
+      <div class="nav-item" data-page="achats">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="9" cy="21" r="1"/><circle cx="20" cy="21" r="1"/><path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6"/></svg>
+        Achats & Commandes
+      </div>
+    </div>
+    <div class="nav-section">
+      <div class="nav-label">Trésorerie</div>
+      <div class="nav-item" data-page="caisse">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 7V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2"/><line x1="12" y1="12" x2="12" y2="16"/><line x1="10" y1="14" x2="14" y2="14"/></svg>
+        Caisse
+      </div>
+      <div class="nav-item" data-page="banque">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="3" y1="22" x2="21" y2="22"/><line x1="6" y1="18" x2="6" y2="11"/><line x1="10" y1="18" x2="10" y2="11"/><line x1="14" y1="18" x2="14" y2="11"/><line x1="18" y1="18" x2="18" y2="11"/><polygon points="12 2 20 7 4 7"/></svg>
+        Banque
+      </div>
+    </div>
+    <div class="nav-section">
+      <div class="nav-label">Analyse</div>
+      <div class="nav-item" data-page="rapports">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+        Rapports
+      </div>
+    </div>
+    <div class="nav-section" id="nav-section-admin">
+      <div class="nav-label">Administration</div>
+      <div class="nav-item" data-page="vendeurs">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+        Gestion Vendeurs
+      </div>
+      <div class="nav-item" data-page="admin">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/><path d="M4.93 4.93a10 10 0 0 0 0 14.14"/></svg>
+        Admin & Utilisateurs
+      </div>
+      <div class="nav-item" data-page="parametres">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+        Paramètres
+      </div>
+    </div>
+    <div style="padding:14px 16px;margin-top:auto;border-top:1px solid var(--border)">
+      <div style="font-size:0.68rem;color:var(--muted)">Données synchronisées</div>
+      <div style="font-size:0.68rem;color:var(--muted)">PC · Smartphone · PDA</div>
+    </div>
+  </nav>
+  <div id="mob-overlay" onclick="closeSidebar()"></div>
+
+  <!-- MAIN -->
+  <div id="main">
+    <div id="topbar">
+      <div style="display:flex;align-items:center;gap:10px">
+        <button id="mob-menu-btn" onclick="openSidebar()">☰</button>
+        <span id="topbar-title">Tableau de bord</span>
+      </div>
+      <div class="topbar-right">
+        <span id="topbar-date" style="font-size:0.75rem;color:var(--muted)"></span>
+        <span id="current-user-badge" style="font-size:0.72rem;background:var(--bark);color:var(--latte);border:1px solid var(--border);border-radius:4px;padding:2px 8px"></span>
+        <button class="sync-btn" onclick="doLogout()" style="color:var(--danger);border-color:var(--danger)">⏻ Déco.</button>
+      </div>
+    </div>
+    <div id="content"></div>
+  </div>
+</div>
+
+<!-- MODAL -->
+<div class="modal-overlay" id="modal-overlay">
+  <div class="modal" id="modal">
+    <div class="modal-header">
+      <span class="modal-title" id="modal-title"></span>
+      <button class="btn-icon" onclick="closeModal()">✕</button>
+    </div>
+    <div class="modal-body" id="modal-body"></div>
+    <div class="modal-footer" id="modal-footer"></div>
+  </div>
+</div>
+<div id="toast"></div>
+
+<script>
+// ====================== DEVICE DETECTION ======================
+function detectDevice(){
+  const ua=navigator.userAgent.toLowerCase();
+  const w=window.innerWidth;
+  if(ua.includes('falcon')||ua.includes('pda')||ua.includes('honeywell')) return 'PDA FalconX3+';
+  if(w<=480) return 'Smartphone';
+  if(w<=1024) return 'Tablette';
+  return 'PC';
+}
+const DEVICE=detectDevice();
+document.getElementById('device-name').textContent=DEVICE;
+
+// ====================== FIREBASE CONFIG ======================
+const firebaseConfig = {
+  apiKey: "AIzaSyA2h1ZxU20F48Ip5kiM7e4DYnmz9pafjU4",
+  authDomain: "cafegestsync.firebaseapp.com",
+  databaseURL: "https://cafegestsync-default-rtdb.firebaseio.com",
+  projectId: "cafegestsync",
+  storageBucket: "cafegestsync.firebasestorage.app",
+  messagingSenderId: "1004500120761",
+  appId: "1:1004500120761:web:ef636bec43e61fc8555768"
+};
+firebase.initializeApp(firebaseConfig);
+const FBDB = firebase.database();
+const FB_ROOT = 'cafegest';
+
+// ====================== CLOUD SYNC DB ======================
+let MEM={produits:[],categories:[],clients:[],fournisseurs:[],ventes:[],achats:[],mouvements:[],caisse:[],banque:[],settings:{},utilisateurs:[],vendeurCharges:[]};
+let syncPending=false;
+let lastSyncTime=null;
+let _realtimeListeners=[];
+
+const KEYS=['produits','categories','clients','fournisseurs','ventes','achats','mouvements','caisse','banque','settings','utilisateurs','vendeurCharges'];
+
+function setSyncStatus(state,msg){
+  const dot=document.getElementById('sync-dot');
+  const txt=document.getElementById('sync-text');
+  dot.className=state; txt.textContent=msg;
+}
+
+async function loadFromCloud(){
+  setSyncStatus('','Chargement…');
+  try {
+    const snap = await FBDB.ref(FB_ROOT).get();
+    if(snap.exists()){
+      const data=snap.val();
+      KEYS.forEach(k=>{
+        if(data[k]!==undefined){
+          // Firebase stocke les arrays en objets indexés — reconvertir
+          if(Array.isArray(data[k])){
+            MEM[k]=data[k].filter(x=>x!=null);
+          } else if(typeof data[k]==='object'&&data[k]!==null&&k!=='settings'){
+            MEM[k]=Object.values(data[k]).filter(x=>x!=null);
+          } else {
+            MEM[k]=data[k];
+          }
+        }
+      });
+    }
+    setSyncStatus('ok','Données à jour');
+    updateLastSync();
+    return true;
+  } catch(e){
+    console.error('Firebase load error:',e);
+    setSyncStatus('err','Erreur sync');
+    return false;
+  }
+}
+
+async function saveToCloud(key){
+  setSyncStatus('','Sauvegarde…');
+  try {
+    const val=MEM[key];
+    await FBDB.ref(FB_ROOT+'/'+key).set(val);
+    setSyncStatus('ok','Enregistré ✓');
+    updateLastSync();
+  } catch(e){
+    console.error('Firebase save error:',e);
+    setSyncStatus('err','Erreur sauvegarde');
+    toast('Erreur de synchronisation','error');
+  }
+}
+
+function updateLastSync(){
+  lastSyncTime=new Date();
+  document.getElementById('last-sync').textContent='Sync: '+lastSyncTime.toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit',second:'2-digit'});
+}
+
+// Auto-sync temps réel via Firebase onValue
+function startAutoSync(){
+  // Détacher les anciens listeners
+  _realtimeListeners.forEach(off=>off());
+  _realtimeListeners=[];
+
+  // Écoute temps réel de chaque clé
+  KEYS.forEach(k=>{
+    const ref=FBDB.ref(FB_ROOT+'/'+k);
+    const handler=ref.on('value', snap=>{
+      if(!snap.exists()) return;
+      const data=snap.val();
+      let parsed;
+      if(Array.isArray(data)){
+        parsed=data.filter(x=>x!=null);
+      } else if(typeof data==='object'&&data!==null&&k!=='settings'){
+        parsed=Object.values(data).filter(x=>x!=null);
+      } else {
+        parsed=data;
+      }
+      // Détecter un changement réel (autre appareil)
+      if(JSON.stringify(parsed)!==JSON.stringify(MEM[k])){
+        MEM[k]=parsed;
+        updateLastSync();
+        setSyncStatus('ok','Mis à jour ✓');
+        renderCurrentPage();
+        // Toast uniquement si l'appli est déjà chargée
+        if(document.getElementById('loading-overlay').classList.contains('hidden')){
+          toast('Données mises à jour depuis un autre appareil','success');
+        }
+      }
+    }, err=>{
+      console.error('Firebase listener error:',err);
+      setSyncStatus('err','Déconnecté');
+    });
+    _realtimeListeners.push(()=>ref.off('value',handler));
+  });
+
+  // Suivi de la connexion Firebase
+  FBDB.ref('.info/connected').on('value', snap=>{
+    if(snap.val()===true){
+      setSyncStatus('ok','Connecté — Firebase');
+    } else {
+      setSyncStatus('err','Hors ligne');
+    }
+  });
+}
+
+async function forcSync(){
+  setSyncStatus('','Synchronisation…');
+  await loadFromCloud();
+  renderCurrentPage();
+  toast('Synchronisation terminée','success');
+}
+
+// DB API compatible avec l'original mais utilisant MEM
+const DB={
+  get(k){return Array.isArray(MEM[k])?[...MEM[k]]:[]},
+  getObj(k,def={}){return MEM[k]&&typeof MEM[k]==='object'&&!Array.isArray(MEM[k])?{...MEM[k]}:def},
+  set(k,v){MEM[k]=v;saveToCloud(k)},
+  setObj(k,v){MEM[k]=v;saveToCloud(k)},
+  nextId(arr){return arr.length?Math.max(...arr.map(x=>x.id||0))+1:1},
+  find(k,id){return DB.get(k).find(x=>x.id==id)},
+  save(k,item){const a=DB.get(k);const i=a.findIndex(x=>x.id==item.id);if(i>=0)a[i]=item;else a.push(item);DB.set(k,a);return item},
+  del(k,id){DB.set(k,DB.get(k).filter(x=>x.id!=id))}
+};
+
+// ====================== HELPERS ======================
+function fmt(n){return(+n||0).toLocaleString('fr-DZ',{minimumFractionDigits:2,maximumFractionDigits:2})}
+function fmtDate(d){if(!d)return'-';try{return new Date(d).toLocaleDateString('fr-FR');}catch{return d}}
+function today(){return new Date().toISOString().slice(0,10)}
+function genRef(pfx,n){return`${pfx}-${String(n).padStart(4,'0')}`}
+
+function toast(msg,type='success'){
+  const c=document.getElementById('toast');
+  const el=document.createElement('div');
+  el.className=`toast-item ${type}`;
+  el.textContent=msg;
+  c.appendChild(el);
+  setTimeout(()=>el.remove(),3500);
+}
+
+function openModal(title,body,footer){
+  document.getElementById('modal-title').textContent=title;
+  document.getElementById('modal-body').innerHTML=body;
+  document.getElementById('modal-footer').innerHTML=footer;
+  document.getElementById('modal-overlay').classList.add('open');
+}
+function closeModal(){document.getElementById('modal-overlay').classList.remove('open')}
+
+function openSidebar(){
+  document.getElementById('sidebar').classList.add('open');
+  document.getElementById('mob-overlay').classList.add('show');
+}
+function closeSidebar(){
+  document.getElementById('sidebar').classList.remove('open');
+  document.getElementById('mob-overlay').classList.remove('show');
+}
+
+// ====================== SESSION / AUTH ======================
+let currentSession=null; // {id, username, role, droits:{...}}
+
+const ALL_DROITS=['dashboard','produits','mouvements','clients','ventes','fournisseurs','achats','caisse','banque','rapports','vendeurs','admin','parametres'];
+const DEFAULT_ADMIN_DROITS=Object.fromEntries(ALL_DROITS.map(d=>[d,true]));
+const DEFAULT_VENDOR_DROITS={dashboard:true,ventes:true,clients:true,produits:false,mouvements:false,fournisseurs:false,achats:false,caisse:false,banque:false,rapports:false,vendeurs:false,admin:false,parametres:false};
+
+function initDefaultUsers(){
+  const users=DB.get('utilisateurs');
+  if(!users.find(u=>u.username==='admin')){
+    const admUser={id:1,username:'admin',password:'admin123',nom:'Administrateur',role:'admin',actif:true,droits:DEFAULT_ADMIN_DROITS};
+    users.push(admUser);
+    DB.set('utilisateurs',users);
+  }
+}
+
+let loginRole='admin';
+function setLoginRole(r){
+  loginRole=r;
+  document.getElementById('tab-admin').classList.toggle('active',r==='admin');
+  document.getElementById('tab-vendeur').classList.toggle('active',r==='vendeur');
+}
+
+function doLogin(){
+  const username=document.getElementById('login-username').value.trim();
+  const password=document.getElementById('login-password').value;
+  const errEl=document.getElementById('login-error');
+  errEl.style.display='none';
+  const users=DB.get('utilisateurs');
+  const user=users.find(u=>u.username===username&&u.password===password&&u.actif!==false);
+  if(!user){errEl.textContent='Identifiant ou mot de passe incorrect';errEl.style.display='block';return;}
+  if(loginRole==='admin'&&user.role!=='admin'){errEl.textContent='Accès admin non autorisé pour cet utilisateur';errEl.style.display='block';return;}
+  if(loginRole==='vendeur'&&user.role!=='vendeur'){errEl.textContent='Cet utilisateur n\'est pas un vendeur';errEl.style.display='block';return;}
+  currentSession={id:user.id,username:user.username,nom:user.nom,role:user.role,droits:user.droits||DEFAULT_ADMIN_DROITS};
+  document.getElementById('login-screen').classList.add('hidden');
+  document.getElementById('current-user-badge').textContent=(user.role==='admin'?'👑 ':'🧑‍💼 ')+user.nom;
+  applyRoleSidebar();
+  // Reload app after login
+  document.getElementById('loading-overlay').classList.remove('hidden');
+  document.getElementById('loading-msg').textContent='Chargement des données…';
+  loadFromCloud().then(()=>{
+    initDemoData();
+    initDefaultUsers();
+    document.getElementById('loading-overlay').classList.add('hidden');
+    const startPage=(currentSession.role==='vendeur')?'mon-tableau':'dashboard';
+    navigate(startPage);
+    startAutoSync();
+    toast(`Bienvenue, ${user.nom} !`,'success');
+  }).catch(()=>{
+    initDemoData();
+    initDefaultUsers();
+    document.getElementById('loading-overlay').classList.add('hidden');
+    navigate((currentSession.role==='vendeur')?'mon-tableau':'dashboard');
+    setSyncStatus('err','Hors ligne');
+  });
+}
+
+function doLogout(){
+  if(!confirm('Se déconnecter ?'))return;
+  currentSession=null;
+  document.getElementById('login-screen').classList.remove('hidden');
+  document.getElementById('login-username').value='';
+  document.getElementById('login-password').value='';
+  document.getElementById('login-error').style.display='none';
+  setSyncStatus('','Déconnecté');
+}
+
+function applyRoleSidebar(){
+  const isAdmin=currentSession&&currentSession.role==='admin';
+  document.getElementById('nav-section-admin').style.display=isAdmin?'':'none';
+  // Hide nav items based on droits
+  document.querySelectorAll('.nav-item[data-page]').forEach(el=>{
+    const page=el.dataset.page;
+    const allowed=currentSession&&(currentSession.role==='admin'||currentSession.droits[page]);
+    el.style.display=allowed?'':'none';
+  });
+}
+
+function checkDroit(page){
+  if(!currentSession)return false;
+  if(currentSession.role==='admin')return true;
+  return !!(currentSession.droits&&currentSession.droits[page]);
+}
+
+// ====================== ROUTER ======================
+let currentPage='dashboard';
+function renderCurrentPage(){
+  const pages={dashboard:renderDashboard,produits:renderProduits,mouvements:renderMouvements,clients:renderClients,ventes:renderVentes,fournisseurs:renderFournisseurs,achats:renderAchats,caisse:renderCaisse,banque:renderBanque,rapports:renderRapports,vendeurs:renderVendeurs,admin:renderAdmin,'mon-tableau':renderMonTableau,parametres:renderParametres};
+  if(pages[currentPage]) pages[currentPage]();
+}
+
+function navigate(page){
+  if(!checkDroit(page)&&page!=='mon-tableau'){toast('Accès non autorisé','error');return;}
+  currentPage=page;
+  closeSidebar();
+  document.querySelectorAll('.nav-item').forEach(el=>el.classList.toggle('active',el.dataset.page===page));
+  const titles={dashboard:'Tableau de bord',produits:'Produits & Stock',mouvements:'Mouvements de Stock',clients:'Gestion Clients',ventes:'Factures de Vente',fournisseurs:'Gestion Fournisseurs',achats:'Achats & Commandes',caisse:'Caisse',banque:'Banque',rapports:'Rapports & Analyses',vendeurs:'Gestion des Vendeurs',admin:'Administration & Utilisateurs','mon-tableau':'Mon Tableau de Bord',parametres:'Paramètres Application'};
+  document.getElementById('topbar-title').textContent=titles[page]||page;
+  renderCurrentPage();
+}
+
+// ====================== INIT DEMO DATA ======================
+function initDemoData(){
+  if(DB.get('produits').length) return;
+  const cats=[{id:1,nom:'Cafés Grains'},{id:2,nom:'Cafés Moulus'},{id:3,nom:'Capsules'},{id:4,nom:'Machines'},{id:5,nom:'Accessoires'}];
+  DB.set('categories',cats);
+  const produits=[
+    {id:1,ref:'CAF001',nom:'Arabica Premium 1kg',categorie:1,unite:'kg',prixAchat:28,prixVente:45,stock:150,stockMin:20,description:'Arabica sélectionné'},
+    {id:2,ref:'CAF002',nom:'Robusta Intense 1kg',categorie:1,unite:'kg',prixAchat:18,prixVente:32,stock:200,stockMin:30,description:''},
+    {id:3,ref:'CAF003',nom:'Mélange Espresso 500g',categorie:2,unite:'kg',prixAchat:12,prixVente:22,stock:80,stockMin:15,description:''},
+    {id:4,ref:'CAP001',nom:'Capsules Ristretto x50',categorie:3,unite:'boîte',prixAchat:15,prixVente:28,stock:300,stockMin:50,description:'Compatible Nespresso'},
+    {id:5,ref:'CAP002',nom:'Capsules Lungo x50',categorie:3,unite:'boîte',prixAchat:15,prixVente:28,stock:12,stockMin:50,description:''},
+    {id:6,ref:'MAC001',nom:'Machine Espresso Pro',categorie:4,unite:'unité',prixAchat:180,prixVente:320,stock:8,stockMin:2,description:''},
+    {id:7,ref:'ACC001',nom:'Tasses Espresso x6',categorie:5,unite:'set',prixAchat:8,prixVente:18,stock:60,stockMin:10,description:''},
+    {id:8,ref:'ACC002',nom:'Dosettes Doseuses 58mm',categorie:5,unite:'unité',prixAchat:6,prixVente:14,stock:3,stockMin:10,description:''},
+  ];
+  DB.set('produits',produits);
+  const clients=[
+    {id:1,ref:'CLI001',nom:'Café Central SARL',tel:'0555 123 456',email:'contact@cafcentral.dz',adresse:'12 Rue Didouche Mourad, Alger',ville:'Alger',solde:0},
+    {id:2,ref:'CLI002',nom:'Restaurant Le Panorama',tel:'0661 234 567',email:'info@lepanorama.dz',adresse:'45 Bd Zighout Youcef, Oran',ville:'Oran',solde:0},
+    {id:3,ref:'CLI003',nom:'Hôtel El Aurassi',tel:'0550 345 678',email:'achat@elaurassi.dz',adresse:'Bd Franklin Roosevelt, Alger',ville:'Alger',solde:0},
+    {id:4,ref:'CLI004',nom:'SuperMarché Grand',tel:'0770 456 789',email:'commande@smg.dz',adresse:'Zone Commerciale, Constantine',ville:'Constantine',solde:0},
+  ];
+  DB.set('clients',clients);
+  const fournisseurs=[
+    {id:1,ref:'FRN001',nom:'Ethiopian Coffee Export',tel:'+251 11 234 567',email:'export@ethcoffee.com',adresse:'Addis-Abeba, Éthiopie',pays:'Éthiopie',solde:0},
+    {id:2,ref:'FRN002',nom:'Colombia Premium Beans',tel:'+57 1 234 5678',email:'sales@colombiabeans.co',adresse:'Bogotá, Colombie',pays:'Colombie',solde:0},
+  ];
+  DB.set('fournisseurs',fournisseurs);
+}
+
+// ====================== DASHBOARD ======================
+function renderDashboard(){
+  // Vendeur → redirige vers son tableau personnel
+  if(currentSession&&currentSession.role==='vendeur'){renderMonTableau();return;}
+  const ventes=DB.get('ventes'),produits=DB.get('produits'),caisse=DB.get('caisse'),banque=DB.get('banque');
+  const now=new Date(),mois=`${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}`;
+  let caMois=0,caTotal=0;
+  ventes.forEach(v=>{const tot=calcTotal(v);caTotal+=tot;if(v.date&&v.date.startsWith(mois))caMois+=tot;});
+  const valStock=produits.reduce((s,p)=>s+((p.stock||0)*(p.prixAchat||0)),0);
+  const impayees=ventes.filter(v=>v.statut==='impayee'||v.statut==='partielle').length;
+  const alertes=produits.filter(p=>(p.stock||0)<=(p.stockMin||0)).length;
+  let soldeCaisse=caisse.reduce((s,c)=>s+(c.type==='entree'?c.montant:-c.montant),0);
+  let soldeBanque=banque.reduce((s,b)=>s+(b.type==='credit'?b.montant:-b.montant),0);
+  const moisLabels=[],moisCA=[];
+  for(let i=5;i>=0;i--){
+    const d=new Date(now.getFullYear(),now.getMonth()-i,1);
+    const key=`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`;
+    moisLabels.push(d.toLocaleDateString('fr-FR',{month:'short',year:'2-digit'}));
+    moisCA.push(ventes.filter(v=>v.date&&v.date.startsWith(key)).reduce((s,v)=>s+calcTotal(v),0));
+  }
+  const cats=DB.get('categories');
+  const catData=cats.map(c=>({nom:c.nom,val:produits.filter(p=>p.categorie==c.id).reduce((s,p)=>s+(p.stock||0)*(p.prixAchat||0),0)})).filter(c=>c.val>0);
+  const alertProduits=produits.filter(p=>(p.stock||0)<=(p.stockMin||0));
+
+  document.getElementById('content').innerHTML=`
+    <div class="alert alert-info" style="margin-bottom:14px">
+      📡 <strong>Données synchronisées</strong> — Tout changement est visible en temps réel sur PC, Smartphone et PDA FalconX3+
+    </div>
+    <div class="kpi-grid">
+      <div class="kpi-card amber"><div class="kpi-label">CA Ce Mois</div><div class="kpi-value">${fmt(caMois)} <small style="font-size:0.8rem">DH</small></div><div class="kpi-sub">Total: ${fmt(caTotal)} DH</div><div class="kpi-icon">📈</div></div>
+      <div class="kpi-card success"><div class="kpi-label">Valeur Stock</div><div class="kpi-value">${fmt(valStock)} <small style="font-size:0.8rem">DH</small></div><div class="kpi-sub">${produits.length} références</div><div class="kpi-icon">📦</div></div>
+      <div class="kpi-card danger"><div class="kpi-label">Factures Impayées</div><div class="kpi-value">${impayees}</div><div class="kpi-sub">${ventes.length} factures total</div><div class="kpi-icon">📄</div></div>
+      <div class="kpi-card info"><div class="kpi-label">Caisse</div><div class="kpi-value">${fmt(soldeCaisse)} <small style="font-size:0.8rem">DH</small></div><div class="kpi-sub">Banque: ${fmt(soldeBanque)} DA</div><div class="kpi-icon">💰</div></div>
+    </div>
+    ${alertes>0?`<div class="alert alert-warning">⚠️ <strong>${alertes} produit(s)</strong> en dessous du seuil minimum — <a href="#" onclick="navigate('produits')" style="color:var(--warning)">Voir alertes</a></div>`:''}
+    <div class="grid-2">
+      <div class="panel"><div class="panel-header"><span class="panel-title">CA — 6 Derniers Mois</span></div><div class="chart-box"><canvas id="chartCA"></canvas></div></div>
+      <div class="panel"><div class="panel-header"><span class="panel-title">Stock par Catégorie</span></div><div class="chart-box"><canvas id="chartStock"></canvas></div></div>
+    </div>
+    <div class="grid-2">
+      <div class="panel">
+        <div class="panel-header"><span class="panel-title">Dernières Ventes</span></div>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Réf.</th><th>Client</th><th>Montant</th><th>Statut</th></tr></thead>
+          <tbody>${ventes.slice(-5).reverse().map(v=>{const cl=DB.find('clients',v.clientId);return`<tr onclick="navigate('ventes')"><td><strong>${v.ref}</strong></td><td>${cl?cl.nom:'-'}</td><td><strong>${fmt(calcTotal(v))} DH</strong></td><td>${badgeStatut(v.statut)}</td></tr>`;}).join('')}</tbody>
+        </table></div>
+      </div>
+      <div class="panel">
+        <div class="panel-header"><span class="panel-title">Alertes Stock</span></div>
+        ${alertProduits.length===0?`<div class="empty-state"><div class="icon">✅</div><div>Tous les stocks sont OK</div></div>`:`
+        <div class="table-wrap"><table>
+          <thead><tr><th>Produit</th><th>Stock</th><th>Seuil</th></tr></thead>
+          <tbody>${alertProduits.map(p=>`<tr onclick="navigate('produits')"><td><strong>${p.nom}</strong></td><td style="color:var(--danger)">${p.stock} ${p.unite}</td><td>${p.stockMin}</td></tr>`).join('')}</tbody>
+        </table></div>`}
+      </div>
+    </div>
+  `;
+  setTimeout(()=>{
+    const caCtx=document.getElementById('chartCA');
+    const stCtx=document.getElementById('chartStock');
+    if(caCtx) new Chart(caCtx,{type:'line',data:{labels:moisLabels,datasets:[{label:'CA (DH)',data:moisCA,borderColor:'#c8860a',backgroundColor:'rgba(200,134,10,0.1)',tension:0.4,fill:true,pointBackgroundColor:'#d4a017',pointRadius:3}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},scales:{x:{grid:{color:'#2c1810'},ticks:{color:'#7a6050'}},y:{grid:{color:'#2c1810'},ticks:{color:'#7a6050',callback:v=>fmt(v)}}}}});
+    if(stCtx&&catData.length) new Chart(stCtx,{type:'doughnut',data:{labels:catData.map(c=>c.nom),datasets:[{data:catData.map(c=>c.val),backgroundColor:['#c8860a','#4caf7d','#5b9bd5','#e05252','#9b59b6'],borderColor:'#1a0f08',borderWidth:2}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{labels:{color:'#c4a882',font:{size:10}}}}}});
+  },50);
+}
+
+// ====================== PRODUITS ======================
+function renderProduits(){
+  const isVendeur=currentSession&&currentSession.role==='vendeur';
+  const produits=DB.get('produits'),cats=DB.get('categories');
+  const q=document.getElementById('q-produits')?.value||'';
+  const catFilter=document.getElementById('f-cat')?.value||'';
+  // Vendeur: seulement les produits qu'il a en stock chargé
+  let produitIds=null;
+  if(isVendeur){
+    const charges=DB.get('vendeurCharges').filter(c=>c.vendeurId==currentSession.id);
+    produitIds=new Set(charges.map(c=>c.produitId));
+  }
+  let filtered=produits.filter(p=>{
+    if(produitIds&&!produitIds.has(p.id))return false;
+    const ok=!q||p.nom.toLowerCase().includes(q.toLowerCase())||p.ref.toLowerCase().includes(q.toLowerCase());
+    const okCat=!catFilter||p.categorie==catFilter;
+    return ok&&okCat;
+  });
+  document.getElementById('content').innerHTML=`
+    ${isVendeur?`<div class="alert alert-info" style="margin-bottom:12px">🧑‍💼 Affichage des <strong>produits de votre stock chargé uniquement</strong></div>`:''}
+    <div class="search-bar">
+      <input class="search-input" id="q-produits" placeholder="🔍 Rechercher produit..." oninput="renderProduits()" value="${q}">
+      <select class="search-input" id="f-cat" onchange="renderProduits()">
+        <option value="">Toutes catégories</option>
+        ${cats.map(c=>`<option value="${c.id}" ${catFilter==c.id?'selected':''}>${c.nom}</option>`).join('')}
+      </select>
+      ${!isVendeur?`<button class="btn btn-ghost btn-sm" onclick="gererCategories()">📁 Catégories</button>
+      <button class="btn btn-primary" onclick="modalProduit()">+ Nouveau</button>`:''}
+    </div>
+    <div class="panel">
+      <div class="panel-header"><span class="panel-title">${isVendeur?'Mon Stock Chargé':'Produits & Stock'} (${filtered.length})</span>${!isVendeur?`<button class="btn btn-ghost btn-sm" onclick="exportProduitsExcel()">📊 Excel</button>`:''}</div>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Réf.</th><th>Désignation</th><th>Catégorie</th>${!isVendeur?'<th>P.Achat</th>':''}<th>P.Vente</th><th>Stock Général</th>${isVendeur?'<th>Mon Stock Chargé</th>':''}<th>Seuil</th><th>Statut</th>${!isVendeur?'<th>Actions</th>':''}</tr></thead>
+        <tbody>
+          ${filtered.length===0?`<tr><td colspan="9"><div class="empty-state"><div class="icon">📦</div><div>${isVendeur?'Aucun produit chargé':'Aucun produit'}</div></div></td></tr>`:
+          filtered.map(p=>{
+            const cat=cats.find(c=>c.id==p.categorie);
+            const bas=p.stock<=p.stockMin;
+            // Pour vendeur: calculer son stock chargé restant sur ce produit
+            let monStock='';
+            if(isVendeur){
+              const charges=DB.get('vendeurCharges').filter(c=>c.vendeurId==currentSession.id&&c.produitId==p.id);
+              const qteCharge=charges.reduce((s,c)=>s+c.qte,0);
+              const mesVentes=DB.get('ventes').filter(v=>v.vendeurId==currentSession.id);
+              let qteVendu=0;
+              mesVentes.forEach(v=>v.lignes&&v.lignes.forEach(l=>{if(l.produitId==p.id)qteVendu+=l.qte;}));
+              const restant=qteCharge-qteVendu;
+              monStock=`<td style="color:${restant>0?'var(--gold)':'var(--danger)'};font-weight:700">${restant} ${p.unite}</td>`;
+            }
+            return`<tr>
+              <td><span class="tag">${p.ref}</span></td>
+              <td><strong>${p.nom}</strong></td>
+              <td>${cat?cat.nom:'-'}</td>
+              ${!isVendeur?`<td>${fmt(p.prixAchat)} DH</td>`:''}
+              <td>${fmt(p.prixVente)} DH</td>
+              <td style="color:${bas?'var(--danger)':'var(--success)'}"><strong>${p.stock}</strong></td>
+              ${monStock}
+              <td>${p.stockMin}</td>
+              <td>${bas?`<span class="badge badge-danger">⚠ Stock bas</span>`:`<span class="badge badge-success">OK</span>`}</td>
+              ${!isVendeur?`<td><div class="actions">
+                <button class="btn-icon" onclick="modalMouvementRapide(${p.id})">↕</button>
+                <button class="btn-icon" onclick="modalProduit(${p.id})">✏</button>
+                <button class="btn-icon" onclick="deleteProduit(${p.id})" style="color:var(--danger)">🗑</button>
+              </div></td>`:''}
+            </tr>`;
+          }).join('')}
+        </tbody>
+      </table></div>
+    </div>
+  `;
+}
+
+function modalProduit(id=null){
+  const cats=DB.get('categories');
+  const p=id?DB.find('produits',id):{ref:'',nom:'',categorie:'',unite:'kg',prixAchat:'',prixVente:'',stock:'',stockMin:'',description:''};
+  openModal(id?'Modifier Produit':'Nouveau Produit',`
+    <div class="form-row">
+      <div class="form-group"><label>Référence</label><input id="p-ref" value="${p.ref}" placeholder="CAF001"></div>
+      <div class="form-group"><label>Désignation</label><input id="p-nom" value="${p.nom}"></div>
+    </div>
+    <div class="form-row">
+      <div class="form-group"><label>Catégorie</label><select id="p-cat"><option value="">— Sélectionner —</option>${cats.map(c=>`<option value="${c.id}" ${p.categorie==c.id?'selected':''}>${c.nom}</option>`).join('')}</select></div>
+      <div class="form-group"><label>Unité</label><select id="p-unite">${['kg','g','litre','ml','boîte','carton','unité','set','sachet','palette'].map(u=>`<option ${p.unite===u?'selected':''}>${u}</option>`).join('')}</select></div>
+    </div>
+    <div class="form-row">
+      <div class="form-group"><label>Prix Achat (DH)</label><input id="p-pa" type="number" value="${p.prixAchat}"></div>
+      <div class="form-group"><label>Prix Vente (DH)</label><input id="p-pv" type="number" value="${p.prixVente}"></div>
+    </div>
+    <div class="form-row">
+      <div class="form-group"><label>Stock actuel</label><input id="p-stock" type="number" value="${p.stock}"></div>
+      <div class="form-group"><label>Stock minimum</label><input id="p-stockmin" type="number" value="${p.stockMin}"></div>
+    </div>
+    <div class="form-group"><label>Description</label><textarea id="p-desc">${p.description||''}</textarea></div>
+  `,`<button class="btn btn-ghost" onclick="closeModal()">Annuler</button><button class="btn btn-primary" onclick="saveProduit(${id||'null'})">💾 Enregistrer</button>`);
+}
+
+function saveProduit(id){
+  const produits=DB.get('produits');
+  const item={id:id||DB.nextId(produits),ref:document.getElementById('p-ref').value.trim(),nom:document.getElementById('p-nom').value.trim(),categorie:+document.getElementById('p-cat').value,unite:document.getElementById('p-unite').value,prixAchat:+document.getElementById('p-pa').value,prixVente:+document.getElementById('p-pv').value,stock:+document.getElementById('p-stock').value,stockMin:+document.getElementById('p-stockmin').value,description:document.getElementById('p-desc').value};
+  if(!item.nom){toast('Nom obligatoire','error');return}
+  DB.save('produits',item);closeModal();toast('Produit enregistré');renderProduits();
+}
+
+function deleteProduit(id){if(!confirm('Supprimer ce produit ?'))return;DB.del('produits',id);toast('Produit supprimé');renderProduits();}
+
+function gererCategories(){
+  const cats=DB.get('categories');
+  openModal('Gestion des Catégories',`
+    <div style="margin-bottom:12px"><div class="form-row" style="align-items:flex-end"><div class="form-group" style="margin:0"><label>Nouvelle catégorie</label><input id="new-cat" placeholder="Nom"></div><button class="btn btn-primary btn-sm" onclick="addCategorie()">Ajouter</button></div></div>
+    <div id="cats-list">${cats.map(c=>`<div class="stat-row" id="cat-${c.id}"><span>${c.nom}</span><button class="btn-icon" onclick="deleteCategorie(${c.id})" style="color:var(--danger)">🗑</button></div>`).join('')}</div>
+  `,'<button class="btn btn-ghost" onclick="closeModal()">Fermer</button>');
+}
+function addCategorie(){const nom=document.getElementById('new-cat').value.trim();if(!nom)return;const cats=DB.get('categories');cats.push({id:DB.nextId(cats),nom});DB.set('categories',cats);document.getElementById('new-cat').value='';document.getElementById('cats-list').innerHTML=cats.map(c=>`<div class="stat-row" id="cat-${c.id}"><span>${c.nom}</span><button class="btn-icon" onclick="deleteCategorie(${c.id})" style="color:var(--danger)">🗑</button></div>`).join('');}
+function deleteCategorie(id){DB.del('categories',id);document.getElementById('cat-'+id)?.remove();}
+
+function modalMouvementRapide(produitId){
+  const p=DB.find('produits',produitId);
+  openModal(`Mouvement — ${p.nom}`,`
+    <div class="form-row">
+      <div class="form-group"><label>Type</label><select id="mv-type"><option value="entree">Entrée ↑</option><option value="sortie">Sortie ↓</option></select></div>
+      <div class="form-group"><label>Quantité</label><input id="mv-qte" type="number" min="1" value="1"></div>
+    </div>
+    <div class="form-group"><label>Motif</label><input id="mv-motif" placeholder="Raison..."></div>
+  `,`<button class="btn btn-ghost" onclick="closeModal()">Annuler</button><button class="btn btn-primary" onclick="saveMouvementRapide(${produitId})">💾 Enregistrer</button>`);
+}
+function saveMouvementRapide(produitId){
+  const type=document.getElementById('mv-type').value;
+  const qte=+document.getElementById('mv-qte').value;
+  const motif=document.getElementById('mv-motif').value;
+  if(!qte){toast('Quantité obligatoire','error');return}
+  const p=DB.find('produits',produitId);
+  if(type==='sortie'&&qte>p.stock){toast('Stock insuffisant','error');return}
+  const mvs=DB.get('mouvements');
+  mvs.push({id:DB.nextId(mvs),date:today(),type,produitId,qte,motif,ref:''});
+  DB.set('mouvements',mvs);
+  p.stock=type==='entree'?p.stock+qte:p.stock-qte;
+  DB.save('produits',p);
+  closeModal();toast('Mouvement enregistré');renderProduits();
+}
+
+function exportProduitsExcel(){
+  const produits=DB.get('produits'),cats=DB.get('categories');
+  const rows=produits.map(p=>{const cat=cats.find(c=>c.id==p.categorie);return{'Réf':p.ref,'Désignation':p.nom,'Catégorie':cat?cat.nom:'','Unité':p.unite,'Prix Achat':p.prixAchat,'Prix Vente':p.prixVente,'Stock':p.stock,'Stock Min':p.stockMin};});
+  const ws=XLSX.utils.json_to_sheet(rows);const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,'Produits');XLSX.writeFile(wb,'produits.xlsx');
+}
+
+// ====================== MOUVEMENTS ======================
+function renderMouvements(){
+  const mvs=DB.get('mouvements').reverse();
+  document.getElementById('content').innerHTML=`
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px">
+      <div></div><button class="btn btn-primary" onclick="modalMouvement()">+ Nouveau Mouvement</button>
+    </div>
+    <div class="panel">
+      <div class="panel-header"><span class="panel-title">Mouvements de Stock (${mvs.length})</span></div>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Date</th><th>Type</th><th>Produit</th><th>Qté</th><th>Réf.</th><th>Motif</th></tr></thead>
+        <tbody>
+          ${mvs.length===0?`<tr><td colspan="6"><div class="empty-state"><div class="icon">📊</div><div>Aucun mouvement</div></div></td></tr>`:
+          mvs.map(m=>{const p=DB.find('produits',m.produitId);return`<tr>
+            <td>${fmtDate(m.date)}</td>
+            <td>${m.type==='entree'?`<span class="badge badge-success">↑ Entrée</span>`:`<span class="badge badge-danger">↓ Sortie</span>`}</td>
+            <td><strong>${p?p.nom:'—'}</strong></td>
+            <td style="color:${m.type==='entree'?'var(--success)':'var(--danger)'}"><strong>${m.type==='entree'?'+':'−'}${m.qte}</strong></td>
+            <td><span class="tag">${m.ref||'—'}</span></td>
+            <td style="color:var(--muted)">${m.motif||'—'}</td>
+          </tr>`;}).join('')}
+        </tbody>
+      </table></div>
+    </div>
+  `;
+}
+function modalMouvement(){
+  const produits=DB.get('produits');
+  openModal('Nouveau Mouvement de Stock',`
+    <div class="form-row">
+      <div class="form-group"><label>Date</label><input id="mv2-date" type="date" value="${today()}"></div>
+      <div class="form-group"><label>Type</label><select id="mv2-type"><option value="entree">Entrée ↑</option><option value="sortie">Sortie ↓</option></select></div>
+    </div>
+    <div class="form-group"><label>Produit</label><select id="mv2-prod"><option value="">— Sélectionner —</option>${produits.map(p=>`<option value="${p.id}">${p.ref} — ${p.nom} (stock: ${p.stock})</option>`).join('')}</select></div>
+    <div class="form-row">
+      <div class="form-group"><label>Quantité</label><input id="mv2-qte" type="number" min="1" value="1"></div>
+      <div class="form-group"><label>Référence</label><input id="mv2-ref" placeholder="BL-001"></div>
+    </div>
+    <div class="form-group"><label>Motif</label><textarea id="mv2-motif" rows="2"></textarea></div>
+  `,`<button class="btn btn-ghost" onclick="closeModal()">Annuler</button><button class="btn btn-primary" onclick="saveMouvement()">💾 Enregistrer</button>`);
+}
+function saveMouvement(){
+  const produitId=+document.getElementById('mv2-prod').value;
+  const type=document.getElementById('mv2-type').value;
+  const qte=+document.getElementById('mv2-qte').value;
+  const date=document.getElementById('mv2-date').value;
+  const ref=document.getElementById('mv2-ref').value;
+  const motif=document.getElementById('mv2-motif').value;
+  if(!produitId||!qte){toast('Produit et quantité obligatoires','error');return}
+  const p=DB.find('produits',produitId);
+  if(type==='sortie'&&qte>p.stock){toast('Stock insuffisant','error');return}
+  const mvs=DB.get('mouvements');
+  mvs.push({id:DB.nextId(mvs),date,type,produitId,qte,motif,ref});
+  DB.set('mouvements',mvs);
+  p.stock=type==='entree'?p.stock+qte:p.stock-qte;
+  DB.save('produits',p);
+  closeModal();toast('Mouvement enregistré');renderMouvements();
+}
+
+// ====================== CLIENTS ======================
+function renderClients(){
+  const isVendeur=currentSession&&currentSession.role==='vendeur';
+  const allVentes=DB.get('ventes');
+  // Pour un vendeur: seulement les clients avec qui il a des ventes
+  let clients=DB.get('clients');
+  if(isVendeur){
+    const mesVentes=allVentes.filter(v=>v.vendeurId==currentSession.id);
+    const mesClientIds=new Set(mesVentes.map(v=>v.clientId));
+    clients=clients.filter(c=>mesClientIds.has(c.id));
+  }
+  const ventes=isVendeur?allVentes.filter(v=>v.vendeurId==currentSession.id):allVentes;
+  const q=document.getElementById('q-clients')?.value||'';
+  const filtered=clients.filter(c=>!q||c.nom.toLowerCase().includes(q.toLowerCase())||c.ref.toLowerCase().includes(q.toLowerCase())||c.tel?.includes(q));
+  document.getElementById('content').innerHTML=`
+    ${isVendeur?`<div class="alert alert-info" style="margin-bottom:12px">🧑‍💼 Affichage de <strong>vos clients uniquement</strong> (clients ayant une facture à votre nom)</div>`:''}
+    <div class="search-bar">
+      <input class="search-input" id="q-clients" placeholder="🔍 Rechercher client..." oninput="renderClients()" value="${q}">
+      ${!isVendeur?`<button class="btn btn-primary" onclick="modalClient()">+ Nouveau Client</button>`:''}
+    </div>
+    <div class="panel">
+      <div class="panel-header"><span class="panel-title">Clients (${filtered.length})</span></div>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Code</th><th>Nom</th><th>Téléphone</th><th>Ville</th><th>Factures</th><th>CA Total</th><th>Actions</th></tr></thead>
+        <tbody>
+          ${filtered.length===0?`<tr><td colspan="7"><div class="empty-state"><div class="icon">👥</div><div>${isVendeur?'Aucun client dans vos ventes':'Aucun client'}</div></div></td></tr>`:
+          filtered.map(cl=>{
+            const cventes=ventes.filter(v=>v.clientId==cl.id);
+            const ca=cventes.reduce((s,v)=>s+calcTotal(v),0);
+            return`<tr>
+              <td><span class="tag">${cl.ref}</span></td>
+              <td><strong>${cl.nom}</strong></td>
+              <td>${cl.tel||'-'}</td>
+              <td>${cl.ville||'-'}</td>
+              <td>${cventes.length}</td>
+              <td><strong>${fmt(ca)} DH</strong></td>
+              <td><div class="actions">
+                <button class="btn-icon" onclick="ficheClient(${cl.id})">👁</button>
+                ${!isVendeur?`<button class="btn-icon" onclick="modalClient(${cl.id})">✏</button>
+                <button class="btn-icon" onclick="deleteClient(${cl.id})" style="color:var(--danger)">🗑</button>`:''}
+              </div></td>
+            </tr>`;
+          }).join('')}
+        </tbody>
+      </table></div>
+    </div>
+  `;
+}
+function modalClient(id=null){
+  const cl=id?DB.find('clients',id):{ref:'',nom:'',tel:'',email:'',adresse:'',ville:''};
+  const clients=DB.get('clients');
+  if(!id) cl.ref=`CLI${String(DB.nextId(clients)).padStart(3,'0')}`;
+  openModal(id?'Modifier Client':'Nouveau Client',`
+    <div class="form-row">
+      <div class="form-group"><label>Code Client</label><input id="cl-ref" value="${cl.ref}"></div>
+      <div class="form-group"><label>Raison Sociale / Nom</label><input id="cl-nom" value="${cl.nom}"></div>
+    </div>
+    <div class="form-row">
+      <div class="form-group"><label>Téléphone</label><input id="cl-tel" value="${cl.tel||''}"></div>
+      <div class="form-group"><label>Email</label><input id="cl-email" type="email" value="${cl.email||''}"></div>
+    </div>
+    <div class="form-row">
+      <div class="form-group"><label>Ville</label><input id="cl-ville" value="${cl.ville||''}"></div>
+      <div class="form-group"></div>
+    </div>
+    <div class="form-group"><label>Adresse Complète</label><textarea id="cl-adresse" rows="2">${cl.adresse||''}</textarea></div>
+  `,`<button class="btn btn-ghost" onclick="closeModal()">Annuler</button><button class="btn btn-primary" onclick="saveClient(${id||'null'})">💾 Enregistrer</button>`);
+}
+function saveClient(id){
+  const clients=DB.get('clients');
+  const item={id:id||DB.nextId(clients),ref:document.getElementById('cl-ref').value.trim(),nom:document.getElementById('cl-nom').value.trim(),tel:document.getElementById('cl-tel').value,email:document.getElementById('cl-email').value,ville:document.getElementById('cl-ville').value,adresse:document.getElementById('cl-adresse').value,solde:0};
+  if(!item.nom){toast('Nom obligatoire','error');return}
+  DB.save('clients',item);closeModal();toast('Client enregistré');renderClients();
+}
+function deleteClient(id){if(!confirm('Supprimer ce client ?'))return;DB.del('clients',id);toast('Client supprimé');renderClients();}
+function ficheClient(id){
+  const cl=DB.find('clients',id);
+  const isVendeur=currentSession&&currentSession.role==='vendeur';
+  const ventes=DB.get('ventes').filter(v=>v.clientId==id&&(!isVendeur||v.vendeurId==currentSession.id));
+  const ca=ventes.reduce((s,v)=>s+calcTotal(v),0);
+  const impayees=ventes.filter(v=>v.statut==='impayee'||v.statut==='partielle');
+  openModal(`Fiche Client — ${cl.nom}`,`
+    <div class="grid-2" style="margin-bottom:14px">
+      <div class="panel" style="margin:0"><div class="kpi-label">CA Total</div><div class="kpi-value" style="font-size:1.2rem">${fmt(ca)} DH</div></div>
+      <div class="panel" style="margin:0"><div class="kpi-label">Impayées</div><div class="kpi-value" style="font-size:1.2rem;color:var(--danger)">${impayees.length}</div></div>
+    </div>
+    <div class="stat-row"><span style="color:var(--muted)">Code</span><strong>${cl.ref}</strong></div>
+    <div class="stat-row"><span style="color:var(--muted)">Téléphone</span><strong>${cl.tel||'-'}</strong></div>
+    <div class="stat-row"><span style="color:var(--muted)">Ville</span><strong>${cl.ville||'-'}</strong></div>
+    <hr class="divider">
+    <div class="panel-title" style="margin-bottom:8px">Historique des ventes</div>
+    <table class="lines-table"><thead><tr><th>Réf.</th><th>Date</th><th>Montant</th><th>Statut</th></tr></thead>
+    <tbody>${ventes.map(v=>`<tr><td>${v.ref}</td><td>${fmtDate(v.date)}</td><td>${fmt(calcTotal(v))} DH</td><td>${badgeStatut(v.statut)}</td></tr>`).join('')||`<tr><td colspan="4" style="text-align:center;color:var(--muted)">Aucune vente</td></tr>`}</tbody></table>
+  `,'<button class="btn btn-ghost" onclick="closeModal()">Fermer</button>');
+}
+
+// ====================== FOURNISSEURS ======================
+function renderFournisseurs(){
+  const frs=DB.get('fournisseurs'),achats=DB.get('achats');
+  const q=document.getElementById('q-frs')?.value||'';
+  const filtered=frs.filter(f=>!q||f.nom.toLowerCase().includes(q.toLowerCase())||f.ref.toLowerCase().includes(q.toLowerCase()));
+  document.getElementById('content').innerHTML=`
+    <div class="search-bar">
+      <input class="search-input" id="q-frs" placeholder="🔍 Rechercher fournisseur..." oninput="renderFournisseurs()" value="${q}">
+      <button class="btn btn-primary" onclick="modalFournisseur()">+ Nouveau Fournisseur</button>
+    </div>
+    <div class="panel">
+      <div class="panel-header"><span class="panel-title">Fournisseurs (${filtered.length})</span></div>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Code</th><th>Nom</th><th>Téléphone</th><th>Pays</th><th>Achats</th><th>Total</th><th>Actions</th></tr></thead>
+        <tbody>
+          ${filtered.map(fr=>{
+            const fa=achats.filter(a=>a.fournisseurId==fr.id);
+            const total=fa.reduce((s,a)=>s+calcTotalAchat(a),0);
+            return`<tr>
+              <td><span class="tag">${fr.ref}</span></td>
+              <td><strong>${fr.nom}</strong></td>
+              <td>${fr.tel||'-'}</td>
+              <td>${fr.pays||'-'}</td>
+              <td>${fa.length}</td>
+              <td><strong>${fmt(total)} DH</strong></td>
+              <td><div class="actions">
+                <button class="btn-icon" onclick="ficheFournisseur(${fr.id})">👁</button>
+                <button class="btn-icon" onclick="modalFournisseur(${fr.id})">✏</button>
+                <button class="btn-icon" onclick="deleteFournisseur(${fr.id})" style="color:var(--danger)">🗑</button>
+              </div></td>
+            </tr>`;
+          }).join('')}
+        </tbody>
+      </table></div>
+    </div>
+  `;
+}
+function modalFournisseur(id=null){
+  const fr=id?DB.find('fournisseurs',id):{ref:'',nom:'',tel:'',email:'',adresse:'',pays:'Algérie'};
+  const frs=DB.get('fournisseurs');
+  if(!id) fr.ref=`FRN${String(DB.nextId(frs)).padStart(3,'0')}`;
+  openModal(id?'Modifier Fournisseur':'Nouveau Fournisseur',`
+    <div class="form-row">
+      <div class="form-group"><label>Code</label><input id="fr-ref" value="${fr.ref}"></div>
+      <div class="form-group"><label>Raison Sociale / Nom</label><input id="fr-nom" value="${fr.nom}"></div>
+    </div>
+    <div class="form-row">
+      <div class="form-group"><label>Téléphone</label><input id="fr-tel" value="${fr.tel||''}"></div>
+      <div class="form-group"><label>Pays</label><input id="fr-pays" value="${fr.pays||''}"></div>
+    </div>
+    <div class="form-group"><label>Adresse</label><textarea id="fr-adresse" rows="2">${fr.adresse||''}</textarea></div>
+  `,`<button class="btn btn-ghost" onclick="closeModal()">Annuler</button><button class="btn btn-primary" onclick="saveFournisseur(${id||'null'})">💾 Enregistrer</button>`);
+}
+function saveFournisseur(id){
+  const frs=DB.get('fournisseurs');
+  const item={id:id||DB.nextId(frs),ref:document.getElementById('fr-ref').value.trim(),nom:document.getElementById('fr-nom').value.trim(),tel:document.getElementById('fr-tel').value,email:'',pays:document.getElementById('fr-pays').value,adresse:document.getElementById('fr-adresse').value,solde:0};
+  if(!item.nom){toast('Nom obligatoire','error');return}
+  DB.save('fournisseurs',item);closeModal();toast('Fournisseur enregistré');renderFournisseurs();
+}
+function deleteFournisseur(id){if(!confirm('Supprimer ce fournisseur ?'))return;DB.del('fournisseurs',id);toast('Fournisseur supprimé');renderFournisseurs();}
+function ficheFournisseur(id){
+  const fr=DB.find('fournisseurs',id);
+  const achats=DB.get('achats').filter(a=>a.fournisseurId==id);
+  const total=achats.reduce((s,a)=>s+calcTotalAchat(a),0);
+  openModal(`Fiche Fournisseur — ${fr.nom}`,`
+    <div class="stat-row"><span style="color:var(--muted)">Code</span><strong>${fr.ref}</strong></div>
+    <div class="stat-row"><span style="color:var(--muted)">Téléphone</span><strong>${fr.tel||'-'}</strong></div>
+    <div class="stat-row"><span style="color:var(--muted)">Pays</span><strong>${fr.pays||'-'}</strong></div>
+    <div class="stat-row"><span style="color:var(--muted)">Total Acheté</span><strong style="color:var(--gold)">${fmt(total)} DH</strong></div>
+    <hr class="divider">
+    <table class="lines-table"><thead><tr><th>Réf.</th><th>Date</th><th>Montant</th><th>Statut</th></tr></thead>
+    <tbody>${achats.map(a=>`<tr><td>${a.ref}</td><td>${fmtDate(a.date)}</td><td>${fmt(calcTotalAchat(a))} DH</td><td>${badgeStatutAchat(a.statut)}</td></tr>`).join('')||`<tr><td colspan="4" style="text-align:center;color:var(--muted)">Aucun achat</td></tr>`}</tbody></table>
+  `,'<button class="btn btn-ghost" onclick="closeModal()">Fermer</button>');
+}
+
+// ====================== VENTES ======================
+function calcTotal(v){if(!v||!v.lignes)return 0;let sub=v.lignes.reduce((s,l)=>s+(l.qte*(l.pu||0)*(1-(l.remise||0)/100)),0);return sub*(1-(v.remise||0)/100);}
+function badgeStatut(s){const m={payee:'badge-success',impayee:'badge-danger',partielle:'badge-warning',annulee:'badge-muted'};const t={payee:'Payée',impayee:'Impayée',partielle:'Partielle',annulee:'Annulée'};return`<span class="badge ${m[s]||'badge-muted'}">${t[s]||s}</span>`;}
+function modePaiement(m){const t={espece:'💵 Espèce',cheque:'🏦 Chèque',virement:'🔄 Virement',traite:'📋 Traite'};return t[m]||m||'-'}
+
+function getVentesFiltered(){
+  // Si vendeur : seulement ses ventes. Si admin : toutes.
+  const isVendeur=currentSession&&currentSession.role==='vendeur';
+  return DB.get('ventes').filter(v=>!isVendeur||v.vendeurId==currentSession.id);
+}
+
+function renderVentes(){
+  const allVentes=getVentesFiltered().reverse(),clients=DB.get('clients');
+  const isVendeur=currentSession&&currentSession.role==='vendeur';
+  const q=document.getElementById('q-ventes')?.value||'';
+  const sf=document.getElementById('f-statut')?.value||'';
+  const filtered=allVentes.filter(v=>{
+    const cl=clients.find(c=>c.id==v.clientId);
+    const okQ=!q||v.ref.toLowerCase().includes(q.toLowerCase())||(cl&&cl.nom.toLowerCase().includes(q.toLowerCase()));
+    const okS=!sf||v.statut===sf;
+    return okQ&&okS;
+  });
+  const caTotal=filtered.reduce((s,v)=>s+calcTotal(v),0);
+  document.getElementById('content').innerHTML=`
+    ${isVendeur?`<div class="alert alert-info" style="margin-bottom:12px">🧑‍💼 Affichage de <strong>vos factures uniquement</strong></div>`:''}
+    <div class="search-bar">
+      <input class="search-input" id="q-ventes" placeholder="🔍 N° facture ou client..." oninput="renderVentes()" value="${q}">
+      <select class="search-input" id="f-statut" onchange="renderVentes()">
+        <option value="">Tous statuts</option>
+        <option value="payee" ${sf==='payee'?'selected':''}>Payée</option>
+        <option value="impayee" ${sf==='impayee'?'selected':''}>Impayée</option>
+        <option value="partielle" ${sf==='partielle'?'selected':''}>Partielle</option>
+        <option value="annulee" ${sf==='annulee'?'selected':''}>Annulée</option>
+      </select>
+      <button class="btn btn-ghost btn-sm" onclick="exportVentesExcel()">📊 Excel</button>
+      <button class="btn btn-primary" onclick="modalVente()">+ Nouvelle Facture</button>
+    </div>
+    <div class="kpi-grid" style="grid-template-columns:repeat(4,1fr)">
+      <div class="kpi-card amber"><div class="kpi-label">Total affiché</div><div class="kpi-value" style="font-size:1.1rem">${fmt(caTotal)} DH</div></div>
+      <div class="kpi-card success"><div class="kpi-label">Payées</div><div class="kpi-value" style="font-size:1.1rem">${allVentes.filter(v=>v.statut==='payee').length}</div></div>
+      <div class="kpi-card danger"><div class="kpi-label">Impayées</div><div class="kpi-value" style="font-size:1.1rem">${allVentes.filter(v=>v.statut==='impayee').length}</div></div>
+      <div class="kpi-card info"><div class="kpi-label">Partielles</div><div class="kpi-value" style="font-size:1.1rem">${allVentes.filter(v=>v.statut==='partielle').length}</div></div>
+    </div>
+    <div class="panel">
+      <div class="panel-header"><span class="panel-title">Factures de Vente (${filtered.length})</span></div>
+      <div class="table-wrap"><table>
+        <thead><tr><th>N° Facture</th><th>Date</th><th>Client</th><th>Montant</th><th>Mode</th><th>Statut</th><th>Actions</th></tr></thead>
+        <tbody>
+          ${filtered.length===0?`<tr><td colspan="7"><div class="empty-state"><div class="icon">📄</div><div>Aucune facture</div></div></td></tr>`:
+          filtered.map(v=>{
+            const cl=clients.find(c=>c.id==v.clientId);
+            const canEdit=!isVendeur||v.vendeurId==currentSession.id;
+            return`<tr>
+              <td><strong>${v.ref}</strong></td>
+              <td>${fmtDate(v.date)}</td>
+              <td>${cl?cl.nom:'-'}</td>
+              <td><strong>${fmt(calcTotal(v))} DH</strong></td>
+              <td>${modePaiement(v.mode)}</td>
+              <td>${badgeStatut(v.statut)}</td>
+              <td><div class="actions">
+                <button class="btn-icon" onclick="aperçuVente(${v.id})">👁</button>
+                ${canEdit?`<button class="btn-icon" onclick="modalVente(${v.id})">✏</button>`:''}
+                ${canEdit?`<button class="btn-icon" onclick="deleteVente(${v.id})" style="color:var(--danger)">🗑</button>`:''}
+              </div></td>
+            </tr>`;
+          }).join('')}
+        </tbody>
+      </table></div>
+    </div>
+  `;
+}
+
+let lignesVente=[];
+function modalVente(id=null){
+  const clients=DB.get('clients'),produits=DB.get('produits'),ventes=DB.get('ventes');
+  const v=id?DB.find('ventes',id):null;
+  lignesVente=v?JSON.parse(JSON.stringify(v.lignes)):[{produitId:'',qte:1,pu:0,remise:0}];
+  const settings=DB.getObj('settings',{});
+  const nextRef=v?v.ref:genRef(settings.facPrefix||'FAC',settings.prochaineFac||ventes.length+1);
+  openModal(id?'Modifier Facture':'Nouvelle Facture de Vente',`
+    <div class="form-row">
+      <div class="form-group"><label>N° Facture</label><input id="fac-ref" value="${nextRef}"></div>
+      <div class="form-group"><label>Date</label><input id="fac-date" type="date" value="${v?v.date:today()}"></div>
+    </div>
+    <div class="form-row">
+      <div class="form-group"><label>Client</label><select id="fac-client"><option value="">— Sélectionner —</option>${clients.map(c=>`<option value="${c.id}" ${v&&v.clientId==c.id?'selected':''}>${c.ref} — ${c.nom}</option>`).join('')}</select></div>
+      <div class="form-group"><label>Mode Paiement</label><select id="fac-mode">${['espece','cheque','virement','traite'].map(m=>`<option value="${m}" ${v&&v.mode===m?'selected':''}>${modePaiement(m)}</option>`).join('')}</select></div>
+    </div>
+    <div class="form-group"><label>Statut</label><select id="fac-statut">${['payee','impayee','partielle','annulee'].map(s=>`<option value="${s}" ${v&&v.statut===s?'selected':''}>${{payee:'Payée',impayee:'Impayée',partielle:'Partielle',annulee:'Annulée'}[s]}</option>`).join('')}</select></div>
+    <div class="panel-title" style="margin:10px 0 6px">Lignes de Facturation</div>
+    <div id="lignes-container"></div>
+    <button class="btn btn-ghost btn-sm" onclick="addLigneVente()" style="margin:5px 0">+ Ajouter Ligne</button>
+    <div id="totaux-vente" style="margin-top:10px;text-align:right;font-size:0.82rem"></div>
+    <div class="form-row" style="margin-top:10px">
+      <div class="form-group"><label>Remise Globale (%)</label><input id="fac-remise" type="number" min="0" max="100" value="${v?v.remise:0}" oninput="updateTotauxVente()"></div>
+      <div class="form-group"><label>Notes</label><input id="fac-notes" value="${v?v.notes||'':''}"></div>
+    </div>
+  `,`<button class="btn btn-ghost" onclick="closeModal()">Annuler</button><button class="btn btn-primary" onclick="saveVente(${id||'null'})">💾 Enregistrer</button>`);
+  renderLignesVente();
+}
+function renderLignesVente(){
+  const produits=DB.get('produits');
+  const c=document.getElementById('lignes-container');
+  if(!c)return;
+  c.innerHTML=`<table class="lines-table"><thead><tr><th>Produit</th><th>Qté</th><th>Prix U.</th><th>Rem%</th><th>Total</th><th></th></tr></thead><tbody>
+    ${lignesVente.map((l,i)=>{const total=l.qte*(l.pu||0)*(1-(l.remise||0)/100);return`<tr>
+      <td><select onchange="onProduitChange(${i},this.value)"><option value="">— Produit —</option>${produits.map(p=>`<option value="${p.id}" ${l.produitId==p.id?'selected':''}>${p.nom}</option>`).join('')}</select></td>
+      <td><input type="number" min="1" value="${l.qte}" oninput="updateLigne(${i},'qte',this.value)"></td>
+      <td><input type="number" min="0" value="${l.pu}" oninput="updateLigne(${i},'pu',this.value)"></td>
+      <td><input type="number" min="0" max="100" value="${l.remise||0}" oninput="updateLigne(${i},'remise',this.value)"></td>
+      <td style="color:var(--gold);font-weight:700">${fmt(total)}</td>
+      <td><button class="btn-icon" onclick="removeLigneVente(${i})" style="color:var(--danger)">✕</button></td>
+    </tr>`;}).join('')}
+  </tbody></table>`;
+  updateTotauxVente();
+}
+function onProduitChange(i,pid){const p=DB.find('produits',pid);if(p){lignesVente[i].produitId=+pid;lignesVente[i].pu=p.prixVente;}else lignesVente[i].produitId=pid;renderLignesVente();}
+function updateLigne(i,field,val){lignesVente[i][field]=+val;updateTotauxVente();}
+function addLigneVente(){lignesVente.push({produitId:'',qte:1,pu:0,remise:0});renderLignesVente();}
+function removeLigneVente(i){lignesVente.splice(i,1);renderLignesVente();}
+function updateTotauxVente(){
+  const remise=+(document.getElementById('fac-remise')?.value||0);
+  const sub=lignesVente.reduce((s,l)=>s+(l.qte*(l.pu||0)*(1-(l.remise||0)/100)),0);
+  const total=sub*(1-remise/100);
+  const t=document.getElementById('totaux-vente');
+  if(t)t.innerHTML=`Sous-total: <strong>${fmt(sub)} DH</strong> &nbsp;|&nbsp; Remise: <strong>${fmt(sub-total)} DH</strong> &nbsp;|&nbsp; <span style="color:var(--gold)">Total: <strong>${fmt(total)} DH</strong></span>`;
+}
+function saveVente(id){
+  const ventes=DB.get('ventes'),settings=DB.getObj('settings',{});
+  if(!lignesVente.length||!lignesVente[0].produitId){toast('Ajoutez au moins une ligne','error');return}
+  const clientId=+document.getElementById('fac-client').value;
+  if(!clientId){toast('Client obligatoire','error');return}
+  const item={id:id||DB.nextId(ventes),ref:document.getElementById('fac-ref').value,date:document.getElementById('fac-date').value,clientId,lignes:JSON.parse(JSON.stringify(lignesVente)),remise:+document.getElementById('fac-remise').value,statut:document.getElementById('fac-statut').value,mode:document.getElementById('fac-mode').value,notes:document.getElementById('fac-notes').value,vendeurId:currentSession?currentSession.id:null};
+  if(!id){settings.prochaineFac=(settings.prochaineFac||1)+1;DB.setObj('settings',settings);}
+  DB.save('ventes',item);closeModal();toast('Facture enregistrée');renderVentes();
+}
+function deleteVente(id){if(!confirm('Supprimer cette facture ?'))return;DB.del('ventes',id);toast('Facture supprimée');renderVentes();}
+function aperçuVente(id){
+  const v=DB.find('ventes',id),cl=DB.find('clients',v.clientId),produits=DB.get('produits'),s=DB.getObj('settings',{});
+  const sub=v.lignes.reduce((sum,l)=>sum+(l.qte*(l.pu||0)*(1-(l.remise||0)/100)),0);
+  const remGlob=v.remise||0;
+  const ht=sub*(1-remGlob/100);
+  const tvaTaux=s.tvaTaux!==undefined?s.tvaTaux:20;
+  const tvaRegime=s.tvaRegime||'';
+  const isTvaExo=(tvaRegime==='exonere'||tvaRegime==='hors_champ');
+  const montantTVA=isTvaExo?0:ht*tvaTaux/100;
+  const ttc=ht+montantTVA;
+  const vendeur=v.vendeurId?DB.find('utilisateurs',v.vendeurId):null;
+
+  // Build société identifier line
+  const idLignes=[
+    s.rc?`RC: ${s.rc}`:'',
+    s.identifiantFiscal?`IF: ${s.identifiantFiscal}`:'',
+    s.ice?`ICE: ${s.ice}`:'',
+    s.taxePro?`TP: ${s.taxePro}`:'',
+    s.tvaNumero&&!isTvaExo?`TVA: ${s.tvaNumero}`:'',
+    s.cnss?`CNSS: ${s.cnss}`:'',
+  ].filter(Boolean).join(' &nbsp;|&nbsp; ');
+
+  openModal(`Aperçu Facture — ${v.ref}`,`
+    <div class="facture-preview" id="facture-print">
+      <!-- EN-TÊTE -->
+      <div style="display:flex;justify-content:space-between;align-items:start;margin-bottom:16px;padding-bottom:12px;border-bottom:2px solid #8b4513">
+        <div>
+          <h2 style="font-family:'Playfair Display',serif;color:#8b4513;font-size:1.35rem;margin-bottom:3px">☕ ${s.societe||'CaféGest Top Mark Distribution'} ${s.forme?`<span style="font-size:0.7rem;color:#888">${s.forme}</span>`:''}
+          </h2>
+          ${s.activite?`<p style="font-size:0.73rem;color:#888;margin-bottom:2px">${s.activite}</p>`:''}
+          ${s.adresse?`<p style="font-size:0.73rem;color:#666">${s.adresse}${s.ville?', '+s.ville:''}</p>`:''}
+          ${s.tel||s.email?`<p style="font-size:0.73rem;color:#666">${[s.tel,s.email].filter(Boolean).join(' — ')}</p>`:''}
+          ${idLignes?`<p style="font-size:0.68rem;color:#999;margin-top:3px">${idLignes}</p>`:''}
+          ${s.capital?`<p style="font-size:0.66rem;color:#bbb">Capital: ${fmt(+s.capital)} MAD</p>`:''}
+        </div>
+        <div style="text-align:right">
+          <div style="background:#8b4513;color:#fff;padding:6px 14px;border-radius:5px;font-weight:700;font-size:1rem;letter-spacing:1px;margin-bottom:6px">FACTURE</div>
+          <p style="font-weight:700;font-size:1rem">${v.ref}</p>
+          <p style="font-size:0.8rem;color:#666">Date: ${fmtDate(v.date)}</p>
+          <p style="font-size:0.78rem;color:#888">Mode: ${modePaiement(v.mode)}</p>
+          ${vendeur?`<p style="font-size:0.72rem;color:#aaa">Vendeur: ${vendeur.nom}</p>`:''}
+        </div>
+      </div>
+
+      <!-- FACTURÉ À -->
+      <div style="background:#f9f5f0;padding:10px 14px;border-radius:6px;margin-bottom:14px;border-left:3px solid #8b4513">
+        <div style="font-size:0.72rem;color:#8b4513;font-weight:700;text-transform:uppercase;margin-bottom:4px">Facturé à :</div>
+        <p style="font-weight:700;font-size:0.95rem">${cl?cl.nom:'-'}</p>
+        ${cl&&(cl.adresse||cl.ville)?`<p style="font-size:0.78rem;color:#666">${[cl.adresse,cl.ville].filter(Boolean).join(', ')}</p>`:''}
+        ${cl&&cl.tel?`<p style="font-size:0.75rem;color:#888">Tél: ${cl.tel}</p>`:''}
+      </div>
+
+      <!-- LIGNES -->
+      <table style="width:100%;border-collapse:collapse;margin-bottom:12px;font-size:0.82rem">
+        <thead style="background:#8b4513;color:#fff">
+          <tr>
+            <th style="padding:8px;text-align:left">Désignation</th>
+            <th style="padding:8px;text-align:center">Qté</th>
+            <th style="padding:8px;text-align:right">P.U. HT</th>
+            <th style="padding:8px;text-align:right">Rem%</th>
+            <th style="padding:8px;text-align:right">Total HT</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${v.lignes.map((l,i)=>{
+            const p=produits.find(x=>x.id==l.produitId);
+            const tl=l.qte*(l.pu||0)*(1-(l.remise||0)/100);
+            return`<tr style="background:${i%2===0?'#fff':'#fdf8f3'}">
+              <td style="padding:7px 9px">${p?p.nom:'-'}</td>
+              <td style="padding:7px 9px;text-align:center">${l.qte} ${p?p.unite:''}</td>
+              <td style="padding:7px 9px;text-align:right">${fmt(l.pu)} MAD</td>
+              <td style="padding:7px 9px;text-align:right">${l.remise||0}%</td>
+              <td style="padding:7px 9px;text-align:right;font-weight:600">${fmt(tl)} MAD</td>
+            </tr>`;
+          }).join('')}
+        </tbody>
+      </table>
+
+      <!-- TOTAUX -->
+      <div style="display:flex;justify-content:flex-end">
+        <table style="font-size:0.83rem;min-width:240px">
+          <tr><td style="padding:3px 10px;color:#888">Sous-total HT</td><td style="padding:3px 10px;text-align:right;font-weight:600">${fmt(sub)} MAD</td></tr>
+          ${remGlob?`<tr><td style="padding:3px 10px;color:#888">Remise globale (${remGlob}%)</td><td style="padding:3px 10px;text-align:right;color:#e05252">-${fmt(sub-ht)} MAD</td></tr>`:''}
+          <tr><td style="padding:3px 10px;color:#888">Total HT</td><td style="padding:3px 10px;text-align:right;font-weight:600">${fmt(ht)} MAD</td></tr>
+          ${isTvaExo
+            ?`<tr><td style="padding:3px 10px;color:#888">TVA</td><td style="padding:3px 10px;text-align:right;color:#888">Exonéré / Hors champ</td></tr>`
+            :`<tr><td style="padding:3px 10px;color:#888">TVA (${tvaTaux}%)</td><td style="padding:3px 10px;text-align:right">${fmt(montantTVA)} MAD</td></tr>`
+          }
+          <tr style="background:#8b4513;color:#fff"><td style="padding:7px 12px;font-weight:700;border-radius:4px 0 0 4px">TOTAL TTC</td><td style="padding:7px 12px;text-align:right;font-weight:700;font-size:1.05rem;border-radius:0 4px 4px 0">${fmt(ttc)} MAD</td></tr>
+        </table>
+      </div>
+
+      <!-- PIED DE FACTURE -->
+      <div style="margin-top:14px;padding-top:10px;border-top:1px solid #ddd;display:flex;justify-content:space-between;align-items:flex-end">
+        <div style="font-size:0.7rem;color:#aaa">
+          Statut: <strong>${v.statut}</strong>${v.notes?` — ${v.notes}`:''}
+        </div>
+        ${s.mention?`<div style="font-size:0.68rem;color:#999;text-align:right;max-width:220px">${s.mention}</div>`:''}
+      </div>
+    </div>
+  `,`<button class="btn btn-ghost" onclick="closeModal()">Fermer</button><button class="btn btn-primary" onclick="imprimerVente()">🖨 Imprimer</button>`);
+}
+function imprimerVente(){const el=document.getElementById('facture-print');const w=window.open('','_blank');w.document.write(`<html><head><title>Facture</title><style>body{font-family:sans-serif;margin:30px;color:#222}table{width:100%;border-collapse:collapse}th,td{padding:7px 9px;border:1px solid #ddd}th{background:#8b4513;color:#fff}</style></head><body>${el.outerHTML}</body></html>`);w.document.close();w.print();}
+function exportVentesExcel(){
+  const ventes=getVentesFiltered(),clients=DB.get('clients');
+  const rows=ventes.map(v=>{const cl=clients.find(c=>c.id==v.clientId);return{'N° Facture':v.ref,'Date':v.date,'Client':cl?cl.nom:'','Montant':calcTotal(v),'Mode':v.mode,'Statut':v.statut};});
+  const ws=XLSX.utils.json_to_sheet(rows);const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,'Ventes');XLSX.writeFile(wb,'factures_ventes.xlsx');
+}
+
+// ====================== ACHATS ======================
+function calcTotalAchat(a){if(!a||!a.lignes)return 0;return a.lignes.reduce((s,l)=>s+(l.qte*(l.pu||0)),0);}
+function badgeStatutAchat(s){const m={recu:'badge-success',en_attente:'badge-warning',annule:'badge-muted',partiel:'badge-info'};const t={recu:'Reçu',en_attente:'En attente',annule:'Annulé',partiel:'Partiel'};return`<span class="badge ${m[s]||'badge-muted'}">${t[s]||s}</span>`;}
+let lignesAchat=[];
+function renderAchats(){
+  const achats=DB.get('achats').reverse(),frs=DB.get('fournisseurs');
+  document.getElementById('content').innerHTML=`
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px">
+      <div></div><div style="display:flex;gap:8px">
+        <button class="btn btn-ghost btn-sm" onclick="exportAchatsExcel()">📊 Excel</button>
+        <button class="btn btn-primary" onclick="modalAchat()">+ Nouvelle Commande</button>
+      </div>
+    </div>
+    <div class="panel">
+      <div class="panel-header"><span class="panel-title">Achats & Commandes (${achats.length})</span></div>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Réf.</th><th>Date</th><th>Fournisseur</th><th>Montant</th><th>Statut</th><th>Actions</th></tr></thead>
+        <tbody>
+          ${achats.length===0?`<tr><td colspan="6"><div class="empty-state"><div class="icon">🛒</div><div>Aucune commande</div></div></td></tr>`:
+          achats.map(a=>{const fr=frs.find(f=>f.id==a.fournisseurId);return`<tr>
+            <td><strong>${a.ref}</strong></td>
+            <td>${fmtDate(a.date)}</td>
+            <td>${fr?fr.nom:'-'}</td>
+            <td><strong>${fmt(calcTotalAchat(a))} DH</strong></td>
+            <td>${badgeStatutAchat(a.statut)}</td>
+            <td><div class="actions">
+              <button class="btn-icon" onclick="modalAchat(${a.id})">✏</button>
+              ${a.statut==='en_attente'?`<button class="btn-icon" onclick="receptionAchat(${a.id})" style="color:var(--success)">✅</button>`:''}
+              <button class="btn-icon" onclick="deleteAchat(${a.id})" style="color:var(--danger)">🗑</button>
+            </div></td>
+          </tr>`;}).join('')}
+        </tbody>
+      </table></div>
+    </div>
+  `;
+}
+function modalAchat(id=null){
+  const frs=DB.get('fournisseurs'),produits=DB.get('produits'),achats=DB.get('achats');
+  const a=id?DB.find('achats',id):null;
+  const settings=DB.getObj('settings',{});
+  lignesAchat=a?JSON.parse(JSON.stringify(a.lignes)):[{produitId:'',qte:1,pu:0}];
+  const nextRef=a?a.ref:genRef(settings.achPrefix||'ACH',settings.prochainAch||achats.length+1);
+  openModal(id?'Modifier Commande':'Nouvelle Commande Achat',`
+    <div class="form-row">
+      <div class="form-group"><label>N° Commande</label><input id="ach-ref" value="${nextRef}"></div>
+      <div class="form-group"><label>Date</label><input id="ach-date" type="date" value="${a?a.date:today()}"></div>
+    </div>
+    <div class="form-row">
+      <div class="form-group"><label>Fournisseur</label><select id="ach-fr"><option value="">— Sélectionner —</option>${frs.map(f=>`<option value="${f.id}" ${a&&a.fournisseurId==f.id?'selected':''}>${f.ref} — ${f.nom}</option>`).join('')}</select></div>
+      <div class="form-group"><label>Statut</label><select id="ach-statut">${['en_attente','recu','partiel','annule'].map(s=>`<option value="${s}" ${a&&a.statut===s?'selected':''}>${{en_attente:'En attente',recu:'Reçu',partiel:'Partiel',annule:'Annulé'}[s]}</option>`).join('')}</select></div>
+    </div>
+    <div class="panel-title" style="margin:10px 0 6px">Lignes de Commande</div>
+    <div id="lignes-ach-container"></div>
+    <button class="btn btn-ghost btn-sm" onclick="addLigneAchat()" style="margin:5px 0">+ Ajouter Ligne</button>
+    <div id="totaux-achat" style="text-align:right;margin-top:6px;font-size:0.82rem"></div>
+    <div class="form-group" style="margin-top:10px"><label>Notes</label><textarea id="ach-notes" rows="2">${a?a.notes||'':''}</textarea></div>
+  `,`<button class="btn btn-ghost" onclick="closeModal()">Annuler</button><button class="btn btn-primary" onclick="saveAchat(${id||'null'})">💾 Enregistrer</button>`);
+  renderLignesAchat();
+}
+function renderLignesAchat(){
+  const produits=DB.get('produits');
+  const c=document.getElementById('lignes-ach-container');
+  if(!c)return;
+  c.innerHTML=`<table class="lines-table"><thead><tr><th>Produit</th><th>Qté</th><th>Prix Achat</th><th>Total</th><th></th></tr></thead><tbody>
+    ${lignesAchat.map((l,i)=>{const total=l.qte*(l.pu||0);return`<tr>
+      <td><select onchange="onProduitAchChange(${i},this.value)"><option value="">— Produit —</option>${produits.map(p=>`<option value="${p.id}" ${l.produitId==p.id?'selected':''}>${p.nom}</option>`).join('')}</select></td>
+      <td><input type="number" min="1" value="${l.qte}" oninput="updateLigneAch(${i},'qte',this.value)"></td>
+      <td><input type="number" min="0" value="${l.pu}" oninput="updateLigneAch(${i},'pu',this.value)"></td>
+      <td style="color:var(--gold);font-weight:700">${fmt(total)}</td>
+      <td><button class="btn-icon" onclick="removeLigneAchat(${i})" style="color:var(--danger)">✕</button></td>
+    </tr>`;}).join('')}
+  </tbody></table>`;
+  const total=lignesAchat.reduce((s,l)=>s+(l.qte*(l.pu||0)),0);
+  const t=document.getElementById('totaux-achat');
+  if(t)t.innerHTML=`Total: <strong style="color:var(--gold)">${fmt(total)} DH</strong>`;
+}
+function onProduitAchChange(i,pid){const p=DB.find('produits',pid);if(p){lignesAchat[i].produitId=+pid;lignesAchat[i].pu=p.prixAchat;}else lignesAchat[i].produitId=pid;renderLignesAchat();}
+function updateLigneAch(i,f,v){lignesAchat[i][f]=+v;renderLignesAchat();}
+function addLigneAchat(){lignesAchat.push({produitId:'',qte:1,pu:0});renderLignesAchat();}
+function removeLigneAchat(i){lignesAchat.splice(i,1);renderLignesAchat();}
+function saveAchat(id){
+  const achats=DB.get('achats'),settings=DB.getObj('settings',{});
+  if(!lignesAchat.length||!lignesAchat[0].produitId){toast('Ajoutez au moins une ligne','error');return}
+  const fId=+document.getElementById('ach-fr').value;
+  if(!fId){toast('Fournisseur obligatoire','error');return}
+  const item={id:id||DB.nextId(achats),ref:document.getElementById('ach-ref').value,date:document.getElementById('ach-date').value,fournisseurId:fId,lignes:JSON.parse(JSON.stringify(lignesAchat)),statut:document.getElementById('ach-statut').value,notes:document.getElementById('ach-notes').value};
+  if(!id){settings.prochainAch=(settings.prochainAch||1)+1;DB.setObj('settings',settings);}
+  DB.save('achats',item);closeModal();toast('Commande enregistrée');renderAchats();
+}
+function receptionAchat(id){
+  const a=DB.find('achats',id);
+  if(!confirm(`Réceptionner ${a.ref} et mettre à jour le stock ?`))return;
+  a.lignes.forEach(l=>{
+    const p=DB.find('produits',l.produitId);
+    if(p){p.stock=(p.stock||0)+l.qte;DB.save('produits',p);}
+    const mvs=DB.get('mouvements');
+    mvs.push({id:DB.nextId(mvs),date:today(),type:'entree',produitId:l.produitId,qte:l.qte,motif:`Réception ${a.ref}`,ref:a.ref});
+    DB.set('mouvements',mvs);
+  });
+  a.statut='recu';DB.save('achats',a);toast('Réception enregistrée — stock mis à jour');renderAchats();
+}
+function deleteAchat(id){if(!confirm('Supprimer cette commande ?'))return;DB.del('achats',id);toast('Commande supprimée');renderAchats();}
+function exportAchatsExcel(){
+  const achats=DB.get('achats'),frs=DB.get('fournisseurs');
+  const rows=achats.map(a=>{const fr=frs.find(f=>f.id==a.fournisseurId);return{'N° Commande':a.ref,'Date':a.date,'Fournisseur':fr?fr.nom:'','Montant':calcTotalAchat(a),'Statut':a.statut};});
+  const ws=XLSX.utils.json_to_sheet(rows);const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,'Achats');XLSX.writeFile(wb,'achats.xlsx');
+}
+
+// ====================== CAISSE ======================
+function renderCaisse(){
+  const caisse=DB.get('caisse').reverse();
+  const solde=DB.get('caisse').reduce((s,c)=>s+(c.type==='entree'?c.montant:-c.montant),0);
+  const mois=new Date().toISOString().slice(0,7);
+  const entreesMois=DB.get('caisse').filter(c=>c.date&&c.date.startsWith(mois)&&c.type==='entree').reduce((s,c)=>s+c.montant,0);
+  const sortiesMois=DB.get('caisse').filter(c=>c.date&&c.date.startsWith(mois)&&c.type==='sortie').reduce((s,c)=>s+c.montant,0);
+  document.getElementById('content').innerHTML=`
+    <div class="kpi-grid">
+      <div class="kpi-card amber" style="grid-column:span 1"><div class="kpi-label">Solde Caisse</div><div class="caisse-solde">${fmt(solde)} DH</div></div>
+      <div class="kpi-card success"><div class="kpi-label">Entrées Ce Mois</div><div class="kpi-value" style="font-size:1.2rem">${fmt(entreesMois)} DH</div></div>
+      <div class="kpi-card danger"><div class="kpi-label">Sorties Ce Mois</div><div class="kpi-value" style="font-size:1.2rem">${fmt(sortiesMois)} DH</div></div>
+    </div>
+    <div class="panel">
+      <div class="panel-header"><span class="panel-title">Mouvements de Caisse</span><button class="btn btn-primary btn-sm" onclick="modalCaisse()">+ Opération</button></div>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Date</th><th>Type</th><th>Libellé</th><th>Mode</th><th>Montant</th><th>Actions</th></tr></thead>
+        <tbody>
+          ${caisse.length===0?`<tr><td colspan="6"><div class="empty-state"><div class="icon">💰</div><div>Aucune opération</div></div></td></tr>`:
+          caisse.map(c=>`<tr>
+            <td>${fmtDate(c.date)}</td>
+            <td>${c.type==='entree'?`<span class="badge badge-success">↑ Entrée</span>`:`<span class="badge badge-danger">↓ Sortie</span>`}</td>
+            <td><strong>${c.libelle}</strong></td>
+            <td>${c.mode||'-'}</td>
+            <td style="color:${c.type==='entree'?'var(--success)':'var(--danger)'}"><strong>${c.type==='entree'?'+':'−'}${fmt(c.montant)} DH</strong></td>
+            <td><button class="btn-icon" onclick="deleteCaisse(${c.id})" style="color:var(--danger)">🗑</button></td>
+          </tr>`).join('')}
+        </tbody>
+      </table></div>
+    </div>
+  `;
+}
+function modalCaisse(){
+  openModal('Nouvelle Opération de Caisse',`
+    <div class="form-row">
+      <div class="form-group"><label>Date</label><input id="ca-date" type="date" value="${today()}"></div>
+      <div class="form-group"><label>Type</label><select id="ca-type"><option value="entree">Entrée ↑</option><option value="sortie">Sortie ↓</option></select></div>
+    </div>
+    <div class="form-row">
+      <div class="form-group"><label>Montant (DH)</label><input id="ca-montant" type="number" min="0" step="0.01" placeholder="0.00"></div>
+      <div class="form-group"><label>Mode</label><select id="ca-mode"><option value="espece">Espèce</option><option value="cheque">Chèque</option><option value="virement">Virement</option></select></div>
+    </div>
+    <div class="form-group"><label>Libellé</label><input id="ca-libelle" placeholder="Description de l'opération"></div>
+    <div class="form-group"><label>Référence</label><input id="ca-ref" placeholder="Réf. optionnelle"></div>
+  `,`<button class="btn btn-ghost" onclick="closeModal()">Annuler</button><button class="btn btn-primary" onclick="saveCaisse()">💾 Enregistrer</button>`);
+}
+function saveCaisse(){
+  const caisse=DB.get('caisse');
+  const item={id:DB.nextId(caisse),date:document.getElementById('ca-date').value,type:document.getElementById('ca-type').value,montant:+document.getElementById('ca-montant').value,mode:document.getElementById('ca-mode').value,libelle:document.getElementById('ca-libelle').value,ref:document.getElementById('ca-ref').value};
+  if(!item.libelle||!item.montant){toast('Libellé et montant obligatoires','error');return}
+  caisse.push(item);DB.set('caisse',caisse);closeModal();toast('Opération enregistrée');renderCaisse();
+}
+function deleteCaisse(id){if(!confirm('Supprimer cette opération ?'))return;DB.del('caisse',id);toast('Opération supprimée');renderCaisse();}
+
+// ====================== BANQUE ======================
+function renderBanque(){
+  const banque=DB.get('banque').reverse();
+  const solde=DB.get('banque').reduce((s,b)=>s+(b.type==='credit'?b.montant:-b.montant),0);
+  document.getElementById('content').innerHTML=`
+    <div class="kpi-grid">
+      <div class="kpi-card amber"><div class="kpi-label">Solde Banque</div><div class="caisse-solde">${fmt(solde)} DH</div></div>
+      <div class="kpi-card success"><div class="kpi-label">Total Crédits</div><div class="kpi-value" style="font-size:1.2rem">${fmt(DB.get('banque').filter(b=>b.type==='credit').reduce((s,b)=>s+b.montant,0))} DH</div></div>
+      <div class="kpi-card danger"><div class="kpi-label">Total Débits</div><div class="kpi-value" style="font-size:1.2rem">${fmt(DB.get('banque').filter(b=>b.type==='debit').reduce((s,b)=>s+b.montant,0))} DH</div></div>
+    </div>
+    <div class="panel">
+      <div class="panel-header"><span class="panel-title">Relevé Bancaire</span><div style="display:flex;gap:8px"><button class="btn btn-ghost btn-sm" onclick="exportBanqueExcel()">📊 Excel</button><button class="btn btn-primary btn-sm" onclick="modalBanque()">+ Opération</button></div></div>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Date</th><th>Type</th><th>Libellé</th><th>Compte</th><th>Réf.</th><th>Montant</th><th>Actions</th></tr></thead>
+        <tbody>
+          ${banque.length===0?`<tr><td colspan="7"><div class="empty-state"><div class="icon">🏦</div><div>Aucune opération</div></div></td></tr>`:
+          banque.map(b=>`<tr>
+            <td>${fmtDate(b.date)}</td>
+            <td>${b.type==='credit'?`<span class="badge badge-success">↑ Crédit</span>`:`<span class="badge badge-danger">↓ Débit</span>`}</td>
+            <td><strong>${b.libelle}</strong></td>
+            <td style="color:var(--muted)">${b.compte||'-'}</td>
+            <td><span class="tag">${b.ref||'-'}</span></td>
+            <td style="color:${b.type==='credit'?'var(--success)':'var(--danger)'}"><strong>${b.type==='credit'?'+':'−'}${fmt(b.montant)} DH</strong></td>
+            <td><button class="btn-icon" onclick="deleteBanque(${b.id})" style="color:var(--danger)">🗑</button></td>
+          </tr>`).join('')}
+        </tbody>
+      </table></div>
+    </div>
+  `;
+}
+function modalBanque(){
+  openModal('Nouvelle Opération Bancaire',`
+    <div class="form-row">
+      <div class="form-group"><label>Date</label><input id="bq-date" type="date" value="${today()}"></div>
+      <div class="form-group"><label>Type</label><select id="bq-type"><option value="credit">Crédit ↑</option><option value="debit">Débit ↓</option></select></div>
+    </div>
+    <div class="form-row">
+      <div class="form-group"><label>Montant (DH)</label><input id="bq-montant" type="number" min="0" step="0.01"></div>
+      <div class="form-group"><label>Compte</label><input id="bq-compte" placeholder="N° compte ou banque"></div>
+    </div>
+    <div class="form-row">
+      <div class="form-group"><label>Libellé</label><input id="bq-libelle"></div>
+      <div class="form-group"><label>Référence</label><input id="bq-ref" placeholder="Réf."></div>
+    </div>
+  `,`<button class="btn btn-ghost" onclick="closeModal()">Annuler</button><button class="btn btn-primary" onclick="saveBanque()">💾 Enregistrer</button>`);
+}
+function saveBanque(){
+  const banque=DB.get('banque');
+  const item={id:DB.nextId(banque),date:document.getElementById('bq-date').value,type:document.getElementById('bq-type').value,montant:+document.getElementById('bq-montant').value,compte:document.getElementById('bq-compte').value,libelle:document.getElementById('bq-libelle').value,ref:document.getElementById('bq-ref').value};
+  if(!item.libelle||!item.montant){toast('Libellé et montant obligatoires','error');return}
+  banque.push(item);DB.set('banque',banque);closeModal();toast('Opération enregistrée');renderBanque();
+}
+function deleteBanque(id){if(!confirm('Supprimer cette opération ?'))return;DB.del('banque',id);toast('Opération supprimée');renderBanque();}
+function exportBanqueExcel(){
+  const banque=DB.get('banque');
+  const rows=banque.map(b=>({'Date':b.date,'Type':b.type==='credit'?'Crédit':'Débit','Libellé':b.libelle,'Compte':b.compte||'','Référence':b.ref||'','Montant':b.type==='credit'?b.montant:-b.montant}));
+  const ws=XLSX.utils.json_to_sheet(rows);const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,'Banque');XLSX.writeFile(wb,'releve_banque.xlsx');
+}
+
+// ====================== RAPPORTS ======================
+function renderRapports(){
+  const ventes=DB.get('ventes'),achats=DB.get('achats'),produits=DB.get('produits'),clients=DB.get('clients');
+  const prodMap={};
+  ventes.forEach(v=>v.lignes&&v.lignes.forEach(l=>{
+    if(!prodMap[l.produitId])prodMap[l.produitId]={qte:0,ca:0};
+    prodMap[l.produitId].qte+=l.qte;prodMap[l.produitId].ca+=l.qte*(l.pu||0)*(1-(l.remise||0)/100);
+  }));
+  const topProd=Object.entries(prodMap).map(([id,v])=>({...v,produit:DB.find('produits',id)})).sort((a,b)=>b.ca-a.ca).slice(0,5);
+  const cliMap={};
+  ventes.forEach(v=>{if(!cliMap[v.clientId])cliMap[v.clientId]=0;cliMap[v.clientId]+=calcTotal(v);});
+  const topCli=Object.entries(cliMap).map(([id,ca])=>({ca,client:DB.find('clients',id)})).sort((a,b)=>b.ca-a.ca).slice(0,5);
+  const now=new Date(),moisLabels=[],moisCA=[],moisAch=[];
+  for(let i=11;i>=0;i--){
+    const d=new Date(now.getFullYear(),now.getMonth()-i,1);
+    const key=`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`;
+    moisLabels.push(d.toLocaleDateString('fr-FR',{month:'short'}));
+    moisCA.push(ventes.filter(v=>v.date?.startsWith(key)).reduce((s,v)=>s+calcTotal(v),0));
+    moisAch.push(achats.filter(a=>a.date?.startsWith(key)).reduce((s,a)=>s+calcTotalAchat(a),0));
+  }
+  const caTotal=ventes.reduce((s,v)=>s+calcTotal(v),0);
+  const achTotal=achats.reduce((s,a)=>s+calcTotalAchat(a),0);
+  const marge=caTotal-achTotal;
+  document.getElementById('content').innerHTML=`
+    <div class="kpi-grid">
+      <div class="kpi-card amber"><div class="kpi-label">CA Total</div><div class="kpi-value" style="font-size:1.1rem">${fmt(caTotal)} DH</div></div>
+      <div class="kpi-card danger"><div class="kpi-label">Total Achats</div><div class="kpi-value" style="font-size:1.1rem">${fmt(achTotal)} DH</div></div>
+      <div class="kpi-card success"><div class="kpi-label">Marge Brute</div><div class="kpi-value" style="font-size:1.1rem">${fmt(marge)} DH</div><div class="kpi-sub">${caTotal>0?((marge/caTotal)*100).toFixed(1):'0'}%</div></div>
+      <div class="kpi-card info"><div class="kpi-label">Clients Actifs</div><div class="kpi-value" style="font-size:1.1rem">${Object.keys(cliMap).length}</div></div>
+    </div>
+    <div class="panel">
+      <div class="panel-header"><span class="panel-title">CA vs Achats — 12 mois</span><button class="btn btn-ghost btn-sm" onclick="exportRapportExcel()">📊 Exporter</button></div>
+      <div class="chart-box" style="height:240px"><canvas id="chartRap"></canvas></div>
+    </div>
+    <div class="grid-2">
+      <div class="panel">
+        <div class="panel-header"><span class="panel-title">Top 5 Produits par CA</span></div>
+        <table><thead><tr><th>#</th><th>Produit</th><th>Qté</th><th>CA</th></tr></thead>
+        <tbody>${topProd.map((p,i)=>`<tr><td style="color:var(--gold)">${i+1}</td><td><strong>${p.produit?p.produit.nom:'?'}</strong></td><td>${p.qte}</td><td><strong>${fmt(p.ca)} DH</strong></td></tr>`).join('')}</tbody></table>
+      </div>
+      <div class="panel">
+        <div class="panel-header"><span class="panel-title">Top 5 Clients par CA</span></div>
+        <table><thead><tr><th>#</th><th>Client</th><th>CA Total</th></tr></thead>
+        <tbody>${topCli.map((c,i)=>`<tr><td style="color:var(--gold)">${i+1}</td><td><strong>${c.client?c.client.nom:'?'}</strong></td><td><strong>${fmt(c.ca)} DH</strong></td></tr>`).join('')}</tbody></table>
+      </div>
+    </div>
+  `;
+  setTimeout(()=>{
+    const ctx=document.getElementById('chartRap');
+    if(ctx) new Chart(ctx,{type:'bar',data:{labels:moisLabels,datasets:[{label:'CA Ventes',data:moisCA,backgroundColor:'rgba(200,134,10,0.8)',borderRadius:3},{label:'Achats',data:moisAch,backgroundColor:'rgba(224,82,82,0.6)',borderRadius:3}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{labels:{color:'#c4a882'}}},scales:{x:{grid:{color:'#2c1810'},ticks:{color:'#7a6050'}},y:{grid:{color:'#2c1810'},ticks:{color:'#7a6050'}}}}});
+  },50);
+}
+function exportRapportExcel(){
+  const ventes=DB.get('ventes'),achats=DB.get('achats'),clients=DB.get('clients'),frs=DB.get('fournisseurs'),wb=XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(ventes.map(v=>{const cl=clients.find(c=>c.id==v.clientId);return{'Réf':v.ref,'Date':v.date,'Client':cl?cl.nom:'','Total':calcTotal(v),'Statut':v.statut};})),'Ventes');
+  XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(achats.map(a=>{const fr=frs.find(f=>f.id==a.fournisseurId);return{'Réf':a.ref,'Date':a.date,'Fournisseur':fr?fr.nom:'','Total':calcTotalAchat(a),'Statut':a.statut};})),'Achats');
+  XLSX.writeFile(wb,'rapport_global.xlsx');toast('Rapport exporté');
+}
+
+// ====================== ADMIN & UTILISATEURS ======================
+function renderAdmin(){
+  const users=DB.get('utilisateurs');
+  document.getElementById('content').innerHTML=`
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px">
+      <div class="alert alert-info" style="margin:0;flex:1;margin-right:10px">👑 Seul l'administrateur peut gérer les utilisateurs et leurs droits d'accès.</div>
+      <button class="btn btn-primary" onclick="modalUtilisateur()">+ Nouvel Utilisateur</button>
+    </div>
+    <div id="users-list">
+      ${users.map(u=>renderUserCard(u)).join('')}
+    </div>
+  `;
+}
+
+function renderUserCard(u){
+  const roleLabel={admin:'<span class="role-badge role-admin">👑 Admin</span>',vendeur:'<span class="role-badge role-vendor">🧑‍💼 Vendeur</span>',lecteur:'<span class="role-badge role-viewer">👁 Lecteur</span>'};
+  return`<div class="user-card" id="ucard-${u.id}">
+    <div class="user-info">
+      <div class="user-avatar ${u.role==='admin'?'admin':''}">${u.nom?u.nom[0].toUpperCase():'?'}</div>
+      <div>
+        <div style="font-weight:700;color:var(--cream)">${u.nom} <span style="font-size:0.72rem;color:var(--muted)">@${u.username}</span></div>
+        <div style="margin-top:3px">${roleLabel[u.role]||u.role} ${u.actif===false?'<span class="badge badge-danger" style="margin-left:4px">Inactif</span>':''}</div>
+      </div>
+    </div>
+    <div class="actions">
+      <button class="btn-icon" onclick="modalUtilisateur(${u.id})">✏</button>
+      ${u.username!=='admin'?`<button class="btn-icon" onclick="toggleUserActif(${u.id})" style="color:${u.actif===false?'var(--success)':'var(--warning)'}">
+        ${u.actif===false?'✅':'⏸'}
+      </button>
+      <button class="btn-icon" onclick="deleteUtilisateur(${u.id})" style="color:var(--danger)">🗑</button>`:''}
+    </div>
+  </div>`;
+}
+
+function modalUtilisateur(id=null){
+  const users=DB.get('utilisateurs');
+  const u=id?users.find(x=>x.id==id):{username:'',nom:'',role:'vendeur',password:'',actif:true,droits:{...DEFAULT_VENDOR_DROITS}};
+  const droits=u.droits||{};
+  const droitLabels={dashboard:'Tableau de bord',produits:'Produits & Stock',mouvements:'Mouvements Stock',clients:'Clients',ventes:'Factures Ventes',fournisseurs:'Fournisseurs',achats:'Achats',caisse:'Caisse',banque:'Banque',rapports:'Rapports',vendeurs:'Gestion Vendeurs',admin:'Administration',parametres:'Paramètres'};
+  openModal(id?'Modifier Utilisateur':'Nouvel Utilisateur',`
+    <div class="form-row">
+      <div class="form-group"><label>Nom Complet</label><input id="usr-nom" value="${u.nom||''}"></div>
+      <div class="form-group"><label>Identifiant (login)</label><input id="usr-username" value="${u.username||''}" ${id&&u.username==='admin'?'readonly':''}></div>
+    </div>
+    <div class="form-row">
+      <div class="form-group"><label>Mot de passe ${id?'(laisser vide = inchangé)':''}</label><input id="usr-pwd" type="password" placeholder="••••••••"></div>
+      <div class="form-group"><label>Rôle</label>
+        <select id="usr-role" onchange="updateDroitsTemplate()">
+          <option value="admin" ${u.role==='admin'?'selected':''}>👑 Administrateur</option>
+          <option value="vendeur" ${u.role==='vendeur'?'selected':''}>🧑‍💼 Vendeur</option>
+          <option value="lecteur" ${u.role==='lecteur'?'selected':''}>👁 Lecteur</option>
+        </select>
+      </div>
+    </div>
+    <div class="form-group">
+      <label>Statut</label>
+      <select id="usr-actif"><option value="true" ${u.actif!==false?'selected':''}>✅ Actif</option><option value="false" ${u.actif===false?'selected':''}>⏸ Inactif</option></select>
+    </div>
+    <div style="margin-top:14px">
+      <label style="display:block;margin-bottom:6px">Droits d'accès aux modules</label>
+      <div class="rights-grid" id="droits-grid">
+        ${Object.entries(droitLabels).map(([k,v])=>`
+          <div class="right-item">
+            <input type="checkbox" id="droit-${k}" ${droits[k]?'checked':''} ${k==='admin'||k==='vendeurs'?'data-admin-only=1':''}>
+            <label for="droit-${k}">${v}</label>
+          </div>`).join('')}
+      </div>
+    </div>
+  `,`<button class="btn btn-ghost" onclick="closeModal()">Annuler</button><button class="btn btn-primary" onclick="saveUtilisateur(${id||'null'})">💾 Enregistrer</button>`);
+}
+
+function updateDroitsTemplate(){
+  const role=document.getElementById('usr-role')?.value;
+  if(!role)return;
+  const tmpl=role==='admin'?DEFAULT_ADMIN_DROITS:role==='vendeur'?DEFAULT_VENDOR_DROITS:{dashboard:true};
+  Object.keys(tmpl).forEach(k=>{
+    const el=document.getElementById('droit-'+k);
+    if(el) el.checked=!!tmpl[k];
+  });
+}
+
+function saveUtilisateur(id){
+  const users=DB.get('utilisateurs');
+  const username=document.getElementById('usr-username').value.trim();
+  const nom=document.getElementById('usr-nom').value.trim();
+  const pwd=document.getElementById('usr-pwd').value;
+  const role=document.getElementById('usr-role').value;
+  const actif=document.getElementById('usr-actif').value==='true';
+  if(!username||!nom){toast('Nom et identifiant obligatoires','error');return;}
+  if(!id&&!pwd){toast('Mot de passe obligatoire pour un nouvel utilisateur','error');return;}
+  if(!id&&users.find(u=>u.username===username)){toast('Cet identifiant existe déjà','error');return;}
+  const droitLabels=['dashboard','produits','mouvements','clients','ventes','fournisseurs','achats','caisse','banque','rapports','vendeurs','admin','parametres'];
+  const droits=Object.fromEntries(droitLabels.map(k=>[k,!!(document.getElementById('droit-'+k)?.checked)]));
+  const existing=id?users.find(u=>u.id==id):{};
+  const item={id:id||DB.nextId(users),username,nom,role,actif,droits,password:pwd||existing.password||''};
+  DB.save('utilisateurs',item);closeModal();toast('Utilisateur enregistré');renderAdmin();
+}
+
+function toggleUserActif(id){
+  const u=DB.find('utilisateurs',id);
+  u.actif=u.actif===false?true:false;
+  DB.save('utilisateurs',u);toast(u.actif?'Utilisateur activé':'Utilisateur désactivé');renderAdmin();
+}
+function deleteUtilisateur(id){
+  if(!confirm('Supprimer cet utilisateur ?'))return;
+  DB.del('utilisateurs',id);toast('Utilisateur supprimé');renderAdmin();
+}
+
+// ====================== GESTION VENDEURS ======================
+function renderVendeurs(){
+  const users=DB.get('utilisateurs').filter(u=>u.role==='vendeur');
+  const charges=DB.get('vendeurCharges');
+  document.getElementById('content').innerHTML=`
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px">
+      <div style="font-size:0.82rem;color:var(--muted)">Gérez les stocks chargés aux vendeurs depuis le stock général</div>
+      <button class="btn btn-primary" onclick="modalChargerVendeur()">📦 Charger un Vendeur</button>
+    </div>
+    ${users.length===0?`<div class="empty-state"><div class="icon">🧑‍💼</div><div>Aucun vendeur créé — Créez des utilisateurs avec le rôle "Vendeur" dans Admin</div></div>`:''}
+    ${users.map(u=>{
+      const vcharges=charges.filter(c=>c.vendeurId==u.id);
+      const ventes=DB.get('ventes').filter(v=>v.vendeurId==u.id);
+      const encaisse=ventes.filter(v=>v.statut==='payee').reduce((s,v)=>s+calcTotal(v),0);
+      const impaye=ventes.filter(v=>v.statut==='impayee'||v.statut==='partielle').reduce((s,v)=>s+calcTotal(v),0);
+      const totalCharge=vcharges.reduce((s,c)=>s+c.montant,0);
+      const stockRestant=calcStockRestantVendeur(u.id);
+      return`<div class="panel" style="margin-bottom:14px">
+        <div class="vendor-header">
+          <div>
+            <div class="vendor-name">🧑‍💼 ${u.nom}</div>
+            <div style="font-size:0.72rem;color:var(--latte);margin-top:4px">@${u.username}</div>
+          </div>
+          <div style="display:flex;gap:8px">
+            <button class="btn btn-ghost btn-sm" onclick="ficheVendeur(${u.id})">👁 Fiche</button>
+            <button class="btn btn-primary btn-sm" onclick="modalChargerVendeur(${u.id})">+ Charger</button>
+          </div>
+        </div>
+        <div class="vendor-kpi-row">
+          <div class="kpi-card amber" style="margin:0"><div class="kpi-label">Stock Chargé</div><div class="kpi-value" style="font-size:1.1rem">${fmt(totalCharge)} DH</div><div class="kpi-sub">${vcharges.length} chargements</div></div>
+          <div class="kpi-card success" style="margin:0"><div class="kpi-label">Encaissé</div><div class="kpi-value" style="font-size:1.1rem">${fmt(encaisse)} DH</div><div class="kpi-sub">${ventes.filter(v=>v.statut==='payee').length} factures</div></div>
+          <div class="kpi-card danger" style="margin:0"><div class="kpi-label">Impayés</div><div class="kpi-value" style="font-size:1.1rem">${fmt(impaye)} DH</div><div class="kpi-sub">${ventes.filter(v=>v.statut==='impayee'||v.statut==='partielle').length} factures</div></div>
+          <div class="kpi-card info" style="margin:0"><div class="kpi-label">Stock Final (valeur)</div><div class="kpi-value" style="font-size:1.1rem">${fmt(stockRestant)} DH</div></div>
+        </div>
+        <div class="panel-header" style="margin-top:12px"><span class="panel-title">Derniers Chargements</span></div>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Date</th><th>Produit</th><th>Qté</th><th>Valeur</th><th>Notes</th><th>Actions</th></tr></thead>
+          <tbody>
+            ${vcharges.length===0?`<tr><td colspan="6" style="text-align:center;color:var(--muted)">Aucun chargement</td></tr>`:
+            vcharges.slice(-5).reverse().map(c=>{const p=DB.find('produits',c.produitId);return`<tr>
+              <td>${fmtDate(c.date)}</td>
+              <td><strong>${p?p.nom:'—'}</strong></td>
+              <td>${c.qte} ${p?p.unite:''}</td>
+              <td><strong>${fmt(c.montant)} DH</strong></td>
+              <td style="color:var(--muted)">${c.notes||'—'}</td>
+              <td><button class="btn-icon" onclick="deleteCharge(${c.id})" style="color:var(--danger)">🗑</button></td>
+            </tr>`;}).join('')}
+          </tbody>
+        </table></div>
+      </div>`;
+    }).join('')}
+  `;
+}
+
+function calcStockRestantVendeur(vendeurId){
+  const charges=DB.get('vendeurCharges').filter(c=>c.vendeurId==vendeurId);
+  const ventes=DB.get('ventes').filter(v=>v.vendeurId==vendeurId);
+  const totalCharge=charges.reduce((s,c)=>s+c.montant,0);
+  const totalVendu=ventes.reduce((s,v)=>s+calcTotal(v),0);
+  return Math.max(0,totalCharge-totalVendu);
+}
+
+function modalChargerVendeur(vendeurId=null){
+  const vendors=DB.get('utilisateurs').filter(u=>u.role==='vendeur');
+  const produits=DB.get('produits');
+  if(vendors.length===0){toast('Aucun vendeur disponible. Créez d\'abord un utilisateur Vendeur.','error');return;}
+  openModal('Charger un Vendeur en Stock',`
+    <div class="alert alert-info" style="margin-bottom:12px">📦 Le stock sera prélevé du stock général de la société.</div>
+    <div class="form-row">
+      <div class="form-group"><label>Vendeur</label>
+        <select id="ch-vendeur">
+          ${vendors.map(v=>`<option value="${v.id}" ${vendeurId==v.id?'selected':''}>${v.nom}</option>`).join('')}
+        </select>
+      </div>
+      <div class="form-group"><label>Date</label><input id="ch-date" type="date" value="${today()}"></div>
+    </div>
+    <div class="form-group"><label>Produit</label>
+      <select id="ch-produit" onchange="onChargeProduitChange()">
+        <option value="">— Sélectionner un produit —</option>
+        ${produits.map(p=>`<option value="${p.id}">${p.nom} (stock: ${p.stock} ${p.unite})</option>`).join('')}
+      </select>
+    </div>
+    <div class="form-row">
+      <div class="form-group"><label>Quantité</label><input id="ch-qte" type="number" min="1" value="1" oninput="calcChargeTotal()"></div>
+      <div class="form-group"><label>Prix Unitaire (DH)</label><input id="ch-pu" type="number" min="0" step="0.01" value="0" oninput="calcChargeTotal()"></div>
+    </div>
+    <div id="ch-total" style="text-align:right;font-size:0.9rem;margin:8px 0;color:var(--gold);font-weight:700"></div>
+    <div class="form-group"><label>Notes</label><input id="ch-notes" placeholder="Remarques optionnelles..."></div>
+  `,`<button class="btn btn-ghost" onclick="closeModal()">Annuler</button><button class="btn btn-primary" onclick="saveChargerVendeur()">📦 Enregistrer Chargement</button>`);
+}
+function onChargeProduitChange(){
+  const pid=document.getElementById('ch-produit')?.value;
+  if(!pid)return;
+  const p=DB.find('produits',pid);
+  if(p){document.getElementById('ch-pu').value=p.prixVente;calcChargeTotal();}
+}
+function calcChargeTotal(){
+  const qte=+document.getElementById('ch-qte')?.value||0;
+  const pu=+document.getElementById('ch-pu')?.value||0;
+  const t=document.getElementById('ch-total');
+  if(t)t.innerHTML=`Valeur totale: <strong>${fmt(qte*pu)} DH</strong>`;
+}
+function saveChargerVendeur(){
+  const vendeurId=+document.getElementById('ch-vendeur').value;
+  const produitId=+document.getElementById('ch-produit').value;
+  const qte=+document.getElementById('ch-qte').value;
+  const pu=+document.getElementById('ch-pu').value;
+  const date=document.getElementById('ch-date').value;
+  const notes=document.getElementById('ch-notes').value;
+  if(!produitId||!qte){toast('Produit et quantité obligatoires','error');return;}
+  const p=DB.find('produits',produitId);
+  if(qte>p.stock){toast('Stock insuffisant dans le stock général','error');return;}
+  // Déduire du stock général
+  p.stock-=qte;
+  DB.save('produits',p);
+  // Enregistrer mouvement
+  const mvs=DB.get('mouvements');
+  const v=DB.find('utilisateurs',vendeurId);
+  mvs.push({id:DB.nextId(mvs),date,type:'sortie',produitId,qte,motif:`Chargement vendeur: ${v?v.nom:''}`,ref:''});
+  DB.set('mouvements',mvs);
+  // Enregistrer chargement vendeur
+  const charges=DB.get('vendeurCharges');
+  charges.push({id:DB.nextId(charges),vendeurId,produitId,qte,pu,montant:qte*pu,date,notes});
+  DB.set('vendeurCharges',charges);
+  closeModal();toast('Chargement enregistré — stock déduit du stock général','success');renderVendeurs();
+}
+function deleteCharge(id){
+  if(!confirm('Annuler ce chargement ? Le stock sera restitué.'))return;
+  const charges=DB.get('vendeurCharges');
+  const c=charges.find(x=>x.id==id);
+  if(c){
+    // Restituer le stock
+    const p=DB.find('produits',c.produitId);
+    if(p){p.stock+=c.qte;DB.save('produits',p);}
+  }
+  DB.del('vendeurCharges',id);
+  toast('Chargement annulé — stock restitué');renderVendeurs();
+}
+
+function ficheVendeur(vendeurId){
+  const u=DB.find('utilisateurs',vendeurId);
+  const charges=DB.get('vendeurCharges').filter(c=>c.vendeurId==vendeurId);
+  const ventes=DB.get('ventes').filter(v=>v.vendeurId==vendeurId);
+  const encaisse=ventes.filter(v=>v.statut==='payee').reduce((s,v)=>s+calcTotal(v),0);
+  const impaye=ventes.filter(v=>v.statut==='impayee'||v.statut==='partielle').reduce((s,v)=>s+calcTotal(v),0);
+  const totalCharge=charges.reduce((s,c)=>s+c.montant,0);
+  const stockFinal=calcStockRestantVendeur(vendeurId);
+  openModal(`Fiche Vendeur — ${u.nom}`,`
+    <div class="vendor-kpi-row" style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:16px">
+      <div class="kpi-card amber" style="margin:0"><div class="kpi-label">Total Chargé</div><div class="kpi-value" style="font-size:1rem">${fmt(totalCharge)} DH</div></div>
+      <div class="kpi-card success" style="margin:0"><div class="kpi-label">Encaissé</div><div class="kpi-value" style="font-size:1rem">${fmt(encaisse)} DH</div></div>
+      <div class="kpi-card danger" style="margin:0"><div class="kpi-label">Impayés</div><div class="kpi-value" style="font-size:1rem">${fmt(impaye)} DH</div></div>
+      <div class="kpi-card info" style="margin:0"><div class="kpi-label">Stock Final</div><div class="kpi-value" style="font-size:1rem">${fmt(stockFinal)} DH</div></div>
+    </div>
+    <div class="panel-title" style="margin-bottom:8px">Historique des chargements</div>
+    <table class="lines-table"><thead><tr><th>Date</th><th>Produit</th><th>Qté</th><th>Valeur</th></tr></thead>
+    <tbody>${charges.map(c=>{const p=DB.find('produits',c.produitId);return`<tr><td>${fmtDate(c.date)}</td><td><strong>${p?p.nom:'—'}</strong></td><td>${c.qte}</td><td>${fmt(c.montant)} DH</td></tr>`;}).join('')||'<tr><td colspan="4" style="text-align:center;color:var(--muted)">Aucun chargement</td></tr>'}</tbody></table>
+    <div class="panel-title" style="margin:12px 0 8px">Factures de vente</div>
+    <table class="lines-table"><thead><tr><th>Réf.</th><th>Date</th><th>Client</th><th>Montant</th><th>Statut</th></tr></thead>
+    <tbody>${ventes.map(v=>{const cl=DB.find('clients',v.clientId);return`<tr><td>${v.ref}</td><td>${fmtDate(v.date)}</td><td>${cl?cl.nom:'—'}</td><td>${fmt(calcTotal(v))} DH</td><td>${badgeStatut(v.statut)}</td></tr>`;}).join('')||'<tr><td colspan="5" style="text-align:center;color:var(--muted)">Aucune vente</td></tr>'}</tbody></table>
+  `,'<button class="btn btn-ghost" onclick="closeModal()">Fermer</button>');
+}
+
+// ====================== MON TABLEAU (VENDEUR) ======================
+function renderMonTableau(){
+  if(!currentSession||currentSession.role!=='vendeur'){navigate('dashboard');return;}
+  const vendeurId=currentSession.id;
+  const charges=DB.get('vendeurCharges').filter(c=>c.vendeurId==vendeurId);
+  const ventes=DB.get('ventes').filter(v=>v.vendeurId==vendeurId);
+  const payees=ventes.filter(v=>v.statut==='payee');
+  const impayees=ventes.filter(v=>v.statut==='impayee'||v.statut==='partielle');
+  const encaisse=payees.reduce((s,v)=>s+calcTotal(v),0);
+  const impaye=impayees.reduce((s,v)=>s+calcTotal(v),0);
+  const totalCharge=charges.reduce((s,c)=>s+c.montant,0);
+  const stockFinal=calcStockRestantVendeur(vendeurId);
+  // Résumé par produit chargé
+  const prodSummary={};
+  charges.forEach(c=>{
+    if(!prodSummary[c.produitId])prodSummary[c.produitId]={qteCharge:0,montantCharge:0};
+    prodSummary[c.produitId].qteCharge+=c.qte;
+    prodSummary[c.produitId].montantCharge+=c.montant;
+  });
+  ventes.forEach(v=>v.lignes&&v.lignes.forEach(l=>{
+    if(!prodSummary[l.produitId])prodSummary[l.produitId]={qteCharge:0,montantCharge:0};
+    if(!prodSummary[l.produitId].qteVendu)prodSummary[l.produitId].qteVendu=0;
+    prodSummary[l.produitId].qteVendu+=l.qte;
+  }));
+  document.getElementById('content').innerHTML=`
+    <div class="vendor-header" style="margin-bottom:16px">
+      <div>
+        <div class="vendor-name">🧑‍💼 ${currentSession.nom}</div>
+        <div style="font-size:0.75rem;color:var(--latte);margin-top:4px">Ma situation commerciale</div>
+      </div>
+      <div style="font-size:0.75rem;color:var(--latte)">${new Date().toLocaleDateString('fr-FR',{weekday:'long',year:'numeric',month:'long',day:'numeric'})}</div>
+    </div>
+    <div class="kpi-grid">
+      <div class="kpi-card amber"><div class="kpi-label">Stock Chargé</div><div class="kpi-value">${fmt(totalCharge)} <small style="font-size:0.8rem">DH</small></div><div class="kpi-sub">${charges.length} chargements</div><div class="kpi-icon">📦</div></div>
+      <div class="kpi-card success"><div class="kpi-label">Encaissé</div><div class="kpi-value">${fmt(encaisse)} <small style="font-size:0.8rem">DH</small></div><div class="kpi-sub">${payees.length} factures payées</div><div class="kpi-icon">✅</div></div>
+      <div class="kpi-card danger"><div class="kpi-label">Impayés</div><div class="kpi-value">${fmt(impaye)} <small style="font-size:0.8rem">DH</small></div><div class="kpi-sub">${impayees.length} factures en attente</div><div class="kpi-icon">⚠️</div></div>
+      <div class="kpi-card info"><div class="kpi-label">Stock Final (restant)</div><div class="kpi-value">${fmt(stockFinal)} <small style="font-size:0.8rem">DH</small></div><div class="kpi-sub">Chargé − Vendu</div><div class="kpi-icon">📊</div></div>
+    </div>
+    <div class="grid-2">
+      <div class="panel">
+        <div class="panel-header"><span class="panel-title">Mes Produits — Situation</span></div>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Produit</th><th>Chargé</th><th>Vendu</th><th>Restant</th></tr></thead>
+          <tbody>
+            ${Object.entries(prodSummary).length===0?`<tr><td colspan="4" style="text-align:center;color:var(--muted)">Aucun produit chargé</td></tr>`:
+            Object.entries(prodSummary).map(([pid,s])=>{
+              const p=DB.find('produits',pid);
+              const restant=(s.qteCharge||0)-(s.qteVendu||0);
+              return`<tr>
+                <td><strong>${p?p.nom:'—'}</strong></td>
+                <td>${s.qteCharge||0} ${p?p.unite:''}</td>
+                <td style="color:var(--success)">${s.qteVendu||0}</td>
+                <td style="color:${restant>0?'var(--gold)':'var(--danger)'};font-weight:700">${restant}</td>
+              </tr>`;
+            }).join('')}
+          </tbody>
+        </table></div>
+      </div>
+      <div class="panel">
+        <div class="panel-header"><span class="panel-title">Mes Factures Impayées</span></div>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Réf.</th><th>Client</th><th>Montant</th><th>Statut</th></tr></thead>
+          <tbody>
+            ${impayees.length===0?`<tr><td colspan="4"><div class="empty-state" style="padding:16px"><div class="icon">✅</div><div>Aucun impayé</div></div></td></tr>`:
+            impayees.map(v=>{const cl=DB.find('clients',v.clientId);return`<tr>
+              <td><strong>${v.ref}</strong></td>
+              <td>${cl?cl.nom:'—'}</td>
+              <td style="color:var(--danger)"><strong>${fmt(calcTotal(v))} DH</strong></td>
+              <td>${badgeStatut(v.statut)}</td>
+            </tr>`;}).join('')}
+          </tbody>
+        </table></div>
+      </div>
+    </div>
+    <div class="panel">
+      <div class="panel-header"><span class="panel-title">Mes Dernières Ventes</span><button class="btn btn-primary btn-sm" onclick="navigate('ventes')">+ Nouvelle Facture</button></div>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Réf.</th><th>Date</th><th>Client</th><th>Montant</th><th>Statut</th></tr></thead>
+        <tbody>
+          ${ventes.length===0?`<tr><td colspan="5"><div class="empty-state" style="padding:16px"><div class="icon">📄</div><div>Aucune vente enregistrée</div></div></td></tr>`:
+          ventes.slice(-8).reverse().map(v=>{const cl=DB.find('clients',v.clientId);return`<tr>
+            <td><strong>${v.ref}</strong></td>
+            <td>${fmtDate(v.date)}</td>
+            <td>${cl?cl.nom:'—'}</td>
+            <td><strong>${fmt(calcTotal(v))} DH</strong></td>
+            <td>${badgeStatut(v.statut)}</td>
+          </tr>`;}).join('')}
+        </tbody>
+      </table></div>
+    </div>
+  `;
+}
+
+// ====================== PARAMÈTRES ======================
+// Régimes TVA Maroc
+const TVA_REGIMES=[
+  {code:'reel_normal',   label:'Régime du réel normal',         desc:'Déclaration mensuelle ou trimestrielle — CA > 10 M MAD'},
+  {code:'reel_simplifie',label:'Régime du réel simplifié',      desc:'Déclaration semestrielle — CA entre 2 M et 10 M MAD'},
+  {code:'forfaitaire',   label:'Régime forfaitaire',            desc:'CA < 2 M MAD — Certaines activités autorisées'},
+  {code:'exonere',       label:'Exonéré de TVA',                desc:'Activité exonérée (liste article 91 CGI)'},
+  {code:'hors_champ',    label:'Hors champ d\'application TVA', desc:'Opérations non soumises à la TVA'},
+  {code:'auto_liquidation',label:'Auto-liquidation',           desc:'Importations / sous-traitants étrangers'},
+];
+const TVA_TAUX=[
+  {taux:20, label:'20% — Taux normal'},
+  {taux:14, label:'14% — Taux intermédiaire (transport, banque…)'},
+  {taux:10, label:'10% — Taux réduit (hôtellerie, restauration, eau…)'},
+  {taux:7,  label:'7% — Taux super-réduit (produits de base, eau potable…)'},
+  {taux:0,  label:'0% — Exonéré avec droit à déduction (export, phosphates…)'},
+];
+const TVA_PERIODICITE=[
+  {code:'mensuelle',   label:'Mensuelle'},
+  {code:'trimestrielle',label:'Trimestrielle'},
+  {code:'semestrielle',label:'Semestrielle'},
+  {code:'annuelle',    label:'Annuelle'},
+];
+
+function renderParametres(){
+  const s=DB.getObj('settings',{});
+  const cats=DB.get('categories');
+  const regime=s.tvaRegime||'';
+  const taux=s.tvaTaux!==undefined?s.tvaTaux:20;
+  const periodicite=s.tvaPeriode||'mensuelle';
+  document.getElementById('content').innerHTML=`
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px">
+
+      <!-- ===== IDENTIFICATION SOCIÉTÉ (Plan Comptable Marocain) ===== -->
+      <div class="panel" style="grid-column:1/-1">
+        <div class="panel-header">
+          <span class="panel-title">🏢 Identification de la Société</span>
+          <span style="font-size:0.68rem;background:var(--bark);color:var(--latte);border:1px solid var(--border);border-radius:4px;padding:2px 8px">Plan Comptable Marocain (PCM)</span>
+        </div>
+
+        <!-- Ligne 1: Raison sociale + Forme juridique -->
+        <div class="form-row">
+          <div class="form-group">
+            <label>Raison Sociale <span style="color:var(--danger)">*</span></label>
+            <input id="p-societe" value="${s.societe||''}" placeholder="Ex: CaféGest Distribution SARL">
+          </div>
+          <div class="form-group">
+            <label>Forme Juridique</label>
+            <select id="p-forme">
+              ${['SARL','SA','SARL AU','SNC','SCS','SCA','GIE','Auto-entrepreneur','Personne Physique','Autre'].map(f=>`<option value="${f}" ${s.forme===f?'selected':''}>${f}</option>`).join('')}
+            </select>
+          </div>
+        </div>
+
+        <!-- Ligne 2: Activité + Code APE/NAF -->
+        <div class="form-row">
+          <div class="form-group">
+            <label>Objet Social / Activité Principale</label>
+            <input id="p-activite" value="${s.activite||''}" placeholder="Ex: Import, Distribution et Vente de Café">
+          </div>
+          <div class="form-group">
+            <label>Code Activité (NAF / CNSS)</label>
+            <input id="p-codeape" value="${s.codeApe||''}" placeholder="Ex: 4639A">
+          </div>
+        </div>
+
+        <!-- Ligne 3: N° RC + ICE -->
+        <div class="form-row">
+          <div class="form-group">
+            <label>N° Registre de Commerce (RC)</label>
+            <input id="p-rc" value="${s.rc||''}" placeholder="Ex: 123456 — Tribunal de Commerce de Casablanca">
+          </div>
+          <div class="form-group">
+            <label>ICE — Identifiant Commun de l'Entreprise <span style="color:var(--danger)">*</span></label>
+            <input id="p-ice" value="${s.ice||''}" placeholder="15 chiffres ex: 001234567000012">
+          </div>
+        </div>
+
+        <!-- Ligne 4: IF + TP -->
+        <div class="form-row">
+          <div class="form-group">
+            <label>IF — Identifiant Fiscal (DGI)</label>
+            <input id="p-if" value="${s.identifiantFiscal||''}" placeholder="Ex: 12345678">
+          </div>
+          <div class="form-group">
+            <label>TP — Taxe Professionnelle (Patente)</label>
+            <input id="p-tp" value="${s.taxePro||''}" placeholder="Ex: 56789012">
+          </div>
+        </div>
+
+        <!-- Ligne 5: CNSS + CIMR -->
+        <div class="form-row">
+          <div class="form-group">
+            <label>N° Affiliation CNSS</label>
+            <input id="p-cnss" value="${s.cnss||''}" placeholder="Ex: 1234567">
+          </div>
+          <div class="form-group">
+            <label>N° CIMR (Retraite complémentaire)</label>
+            <input id="p-cimr" value="${s.cimr||''}" placeholder="Optionnel">
+          </div>
+        </div>
+
+        <!-- Ligne 6: Capital + Date création -->
+        <div class="form-row">
+          <div class="form-group">
+            <label>Capital Social (MAD)</label>
+            <input id="p-capital" type="number" min="0" value="${s.capital||''}" placeholder="Ex: 100000">
+          </div>
+          <div class="form-group">
+            <label>Date de Création</label>
+            <input id="p-datecrea" type="date" value="${s.dateCreation||''}">
+          </div>
+        </div>
+
+        <!-- Ligne 7: Adresse + Ville -->
+        <div class="form-row">
+          <div class="form-group">
+            <label>Adresse du Siège Social</label>
+            <input id="p-adresse" value="${s.adresse||''}" placeholder="N°, Rue, Quartier">
+          </div>
+          <div class="form-group">
+            <label>Ville</label>
+            <input id="p-ville" value="${s.ville||''}" placeholder="Casablanca, Rabat, Marrakech…">
+          </div>
+        </div>
+
+        <!-- Ligne 8: Tel + Email -->
+        <div class="form-row">
+          <div class="form-group">
+            <label>Téléphone</label>
+            <input id="p-tel" value="${s.tel||''}" placeholder="05xx xx xx xx">
+          </div>
+          <div class="form-group">
+            <label>Email Professionnel</label>
+            <input id="p-email" type="email" value="${s.email||''}" placeholder="contact@societe.ma">
+          </div>
+        </div>
+
+        <!-- Ligne 9: Domiciliation bancaire -->
+        <div class="form-row">
+          <div class="form-group">
+            <label>Banque Domiciliataire</label>
+            <input id="p-banque" value="${s.banqueDom||''}" placeholder="Ex: Attijariwafa Bank — Agence Maarif">
+          </div>
+          <div class="form-group">
+            <label>RIB / IBAN</label>
+            <input id="p-rib" value="${s.rib||''}" placeholder="MA64 xxxx xxxx xxxx xxxx xxxx xx">
+          </div>
+        </div>
+
+        <!-- Ligne 10: Préfixes + Mention pied de facture -->
+        <div class="form-row">
+          <div class="form-group">
+            <label>Préfixe Factures Vente</label>
+            <input id="p-facpfx" value="${s.facPrefix||'FAC'}" style="max-width:110px">
+          </div>
+          <div class="form-group">
+            <label>Préfixe Bons de Commande</label>
+            <input id="p-achpfx" value="${s.achPrefix||'BC'}" style="max-width:110px">
+          </div>
+        </div>
+        <div class="form-group">
+          <label>Mention légale pied de facture</label>
+          <textarea id="p-mention" rows="2" placeholder="Ex: Merci pour votre confiance — ICE: 001234... — RC: 123456 — IF: 12345678">${s.mention||''}</textarea>
+        </div>
+
+        <div style="text-align:right;margin-top:8px">
+          <button class="btn btn-primary" onclick="saveParametresSociete()">💾 Enregistrer l'Identification</button>
+        </div>
+      </div>
+
+      <!-- ===== RÉGIME TVA ===== -->
+      <div class="panel" style="grid-column:1/-1">
+        <div class="panel-header">
+          <span class="panel-title">🧾 Régime de TVA (Code Général des Impôts — Maroc)</span>
+        </div>
+
+        <div class="form-row" style="align-items:flex-start">
+          <!-- Régime -->
+          <div class="form-group" style="flex:2">
+            <label>Régime TVA Applicable</label>
+            <select id="p-tva-regime" onchange="updateTvaInfo()">
+              <option value="">— Sélectionner le régime —</option>
+              ${TVA_REGIMES.map(r=>`<option value="${r.code}" ${regime===r.code?'selected':''}>${r.label}</option>`).join('')}
+            </select>
+            <div id="tva-regime-desc" style="font-size:0.72rem;color:var(--muted);margin-top:5px;padding:6px 8px;background:var(--mahogany);border-radius:5px;border-left:2px solid var(--amber)">
+              ${regime?TVA_REGIMES.find(r=>r.code===regime)?.desc||'':'Sélectionnez un régime pour voir la description'}
+            </div>
+          </div>
+
+          <!-- Taux principal -->
+          <div class="form-group" style="flex:1">
+            <label>Taux TVA Principal</label>
+            <select id="p-tva-taux">
+              ${TVA_TAUX.map(t=>`<option value="${t.taux}" ${taux==t.taux?'selected':''}>${t.label}</option>`).join('')}
+            </select>
+          </div>
+
+          <!-- Périodicité déclaration -->
+          <div class="form-group" style="flex:1">
+            <label>Périodicité de Déclaration</label>
+            <select id="p-tva-periode">
+              ${TVA_PERIODICITE.map(p=>`<option value="${p.code}" ${periodicite===p.code?'selected':''}>${p.label}</option>`).join('')}
+            </select>
+          </div>
+        </div>
+
+        <!-- N° TVA intracommunautaire / DGI -->
+        <div class="form-row">
+          <div class="form-group">
+            <label>N° Assujetti TVA (DGI)</label>
+            <input id="p-tva-num" value="${s.tvaNumero||''}" placeholder="Attribué par la DGI — lié à l'IF">
+          </div>
+          <div class="form-group">
+            <label>Option TVA sur les débits</label>
+            <select id="p-tva-option">
+              <option value="encaissements" ${(s.tvaOption||'encaissements')==='encaissements'?'selected':''}>TVA sur encaissements (débit client)</option>
+              <option value="debits" ${s.tvaOption==='debits'?'selected':''}>TVA sur les débits (facturation)</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- Résumé TVA appliqué sur les factures -->
+        <div id="tva-summary-box" style="margin-top:10px;background:var(--mahogany);border:1px solid var(--border);border-radius:8px;padding:14px">
+          <div style="font-size:0.78rem;font-weight:700;color:var(--gold);margin-bottom:8px">📋 Application sur les factures de vente</div>
+          <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;font-size:0.75rem">
+            <div style="background:var(--card);border-radius:6px;padding:8px">
+              <div style="color:var(--muted);margin-bottom:3px">Régime</div>
+              <div id="tva-sum-regime" style="color:var(--cream);font-weight:600">${regime?TVA_REGIMES.find(r=>r.code===regime)?.label||'—':'Non défini'}</div>
+            </div>
+            <div style="background:var(--card);border-radius:6px;padding:8px">
+              <div style="color:var(--muted);margin-bottom:3px">Taux principal</div>
+              <div id="tva-sum-taux" style="color:var(--amber);font-weight:700;font-size:1.1rem">${taux}%</div>
+            </div>
+            <div style="background:var(--card);border-radius:6px;padding:8px">
+              <div style="color:var(--muted);margin-bottom:3px">Déclaration</div>
+              <div id="tva-sum-periode" style="color:var(--cream);font-weight:600">${TVA_PERIODICITE.find(p=>p.code===periodicite)?.label||'—'}</div>
+            </div>
+          </div>
+        </div>
+
+        <div style="text-align:right;margin-top:10px">
+          <button class="btn btn-primary" onclick="saveParametresTVA()">💾 Enregistrer le Régime TVA</button>
+        </div>
+      </div>
+
+      <!-- ===== CATÉGORIES ===== -->
+      <div class="panel">
+        <div class="panel-header"><span class="panel-title">📁 Catégories de Produits</span></div>
+        <div style="display:flex;gap:8px;margin-bottom:12px;align-items:flex-end">
+          <div class="form-group" style="flex:1;margin:0"><label>Nouvelle catégorie</label><input id="new-cat-p" placeholder="Nom de la catégorie..."></div>
+          <button class="btn btn-primary btn-sm" onclick="addCategorieParam()" style="white-space:nowrap">+ Ajouter</button>
+        </div>
+        <div id="cats-list-param" style="max-height:300px;overflow-y:auto">
+          ${renderCatsList(cats)}
+        </div>
+      </div>
+
+      <!-- ===== RÉINITIALISATION ===== -->
+      <div class="panel">
+        <div class="panel-header"><span class="panel-title">⚠️ Réinitialisation</span></div>
+        <div class="alert alert-warning" style="margin-bottom:14px">
+          ⚠️ Ces actions sont <strong>irréversibles</strong>. Exportez un backup avant toute opération.
+        </div>
+        <div style="display:flex;flex-direction:column;gap:10px">
+          <div style="background:var(--mahogany);border:1px solid var(--border);border-radius:8px;padding:12px">
+            <div style="font-weight:700;color:var(--cream);margin-bottom:4px">🗑 Vider les Ventes</div>
+            <div style="font-size:0.75rem;color:var(--muted);margin-bottom:8px">Supprime toutes les factures de vente et les chargements vendeurs.</div>
+            <button class="btn btn-danger btn-sm" onclick="resetSection('ventes')">Vider les Ventes</button>
+          </div>
+          <div style="background:var(--mahogany);border:1px solid var(--border);border-radius:8px;padding:12px">
+            <div style="font-weight:700;color:var(--cream);margin-bottom:4px">📦 Remettre le Stock à Zéro</div>
+            <div style="font-size:0.75rem;color:var(--muted);margin-bottom:8px">Remet le stock de tous les produits à 0 et vide les mouvements.</div>
+            <button class="btn btn-danger btn-sm" onclick="resetSection('stock')">Remettre à Zéro</button>
+          </div>
+          <div style="background:var(--mahogany);border:1px solid var(--border);border-radius:8px;padding:12px">
+            <div style="font-weight:700;color:var(--cream);margin-bottom:4px">🏦 Vider Caisse & Banque</div>
+            <div style="font-size:0.75rem;color:var(--muted);margin-bottom:8px">Supprime toutes les opérations de caisse et de banque.</div>
+            <button class="btn btn-danger btn-sm" onclick="resetSection('tresorerie')">Vider Trésorerie</button>
+          </div>
+          <div style="background:#2e0d0d;border:1px solid #5e1a1a;border-radius:8px;padding:12px">
+            <div style="font-weight:700;color:var(--danger);margin-bottom:4px">💥 Réinitialisation Complète</div>
+            <div style="font-size:0.75rem;color:var(--muted);margin-bottom:8px">Supprime <strong>toutes les données</strong> sauf les utilisateurs. Backup automatique proposé.</div>
+            <button class="btn btn-danger btn-sm" onclick="resetTotal()">Réinitialisation Totale</button>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  `;
+}
+
+function updateTvaInfo(){
+  const regime=document.getElementById('p-tva-regime')?.value;
+  const taux=document.getElementById('p-tva-taux')?.value;
+  const periode=document.getElementById('p-tva-periode')?.value;
+  const descEl=document.getElementById('tva-regime-desc');
+  const sumRegime=document.getElementById('tva-sum-regime');
+  const sumTaux=document.getElementById('tva-sum-taux');
+  const sumPeriode=document.getElementById('tva-sum-periode');
+  const r=TVA_REGIMES.find(x=>x.code===regime);
+  if(descEl) descEl.textContent=r?r.desc:'Sélectionnez un régime pour voir la description';
+  if(sumRegime) sumRegime.textContent=r?r.label:'Non défini';
+  if(sumTaux) sumTaux.textContent=(taux||'20')+'%';
+  if(sumPeriode) sumPeriode.textContent=TVA_PERIODICITE.find(p=>p.code===periode)?.label||'—';
+}
+
+function renderCatsList(cats){
+  if(!cats||!cats.length) return `<div style="text-align:center;color:var(--muted);padding:20px;font-size:0.8rem">Aucune catégorie</div>`;
+  return cats.map(c=>`
+    <div class="stat-row" id="catrow-${c.id}" style="padding:8px 0">
+      <div style="display:flex;align-items:center;gap:8px;flex:1">
+        <span style="font-size:1rem">📁</span>
+        <span id="cat-label-${c.id}" style="color:var(--cream);font-size:0.85rem">${c.nom}</span>
+      </div>
+      <div style="display:flex;gap:5px">
+        <button class="btn-icon" onclick="editCategorieInline(${c.id})" title="Renommer">✏</button>
+        <button class="btn-icon" onclick="deleteCategorieParam(${c.id})" style="color:var(--danger)" title="Supprimer">🗑</button>
+      </div>
+    </div>`).join('');
+}
+
+function addCategorieParam(){
+  const nom=document.getElementById('new-cat-p').value.trim();
+  if(!nom){toast('Nom de catégorie obligatoire','error');return;}
+  const cats=DB.get('categories');
+  if(cats.find(c=>c.nom.toLowerCase()===nom.toLowerCase())){toast('Cette catégorie existe déjà','error');return;}
+  cats.push({id:DB.nextId(cats),nom});
+  DB.set('categories',cats);
+  document.getElementById('new-cat-p').value='';
+  document.getElementById('cats-list-param').innerHTML=renderCatsList(cats);
+  toast('Catégorie ajoutée');
+}
+
+function editCategorieInline(id){
+  const c=DB.find('categories',id);
+  const labelEl=document.getElementById('cat-label-'+id);
+  if(!labelEl)return;
+  const row=document.getElementById('catrow-'+id);
+  row.innerHTML=`
+    <div style="display:flex;align-items:center;gap:8px;flex:1">
+      <span style="font-size:1rem">📁</span>
+      <input id="cat-edit-${id}" value="${c.nom}" style="flex:1;padding:4px 8px;font-size:0.82rem">
+    </div>
+    <div style="display:flex;gap:5px">
+      <button class="btn btn-primary btn-sm" onclick="saveCategorieInline(${id})">✓</button>
+      <button class="btn btn-ghost btn-sm" onclick="document.getElementById('cats-list-param').innerHTML=renderCatsList(DB.get('categories'))">✕</button>
+    </div>`;
+  document.getElementById('cat-edit-'+id)?.focus();
+}
+
+function saveCategorieInline(id){
+  const val=document.getElementById('cat-edit-'+id)?.value.trim();
+  if(!val){toast('Nom obligatoire','error');return;}
+  const c=DB.find('categories',id);
+  c.nom=val;
+  DB.save('categories',c);
+  document.getElementById('cats-list-param').innerHTML=renderCatsList(DB.get('categories'));
+  toast('Catégorie modifiée');
+}
+
+function deleteCategorieParam(id){
+  const prods=DB.get('produits').filter(p=>p.categorie==id);
+  if(prods.length>0){toast(`Impossible — ${prods.length} produit(s) utilisent cette catégorie`,'error');return;}
+  if(!confirm('Supprimer cette catégorie ?'))return;
+  DB.del('categories',id);
+  document.getElementById('cats-list-param').innerHTML=renderCatsList(DB.get('categories'));
+  toast('Catégorie supprimée');
+}
+
+function saveParametresSociete(){
+  const s=DB.getObj('settings',{});
+  s.societe        = document.getElementById('p-societe')?.value.trim();
+  s.forme          = document.getElementById('p-forme')?.value;
+  s.activite       = document.getElementById('p-activite')?.value.trim();
+  s.codeApe        = document.getElementById('p-codeape')?.value.trim();
+  s.rc             = document.getElementById('p-rc')?.value.trim();
+  s.ice            = document.getElementById('p-ice')?.value.trim();
+  s.identifiantFiscal = document.getElementById('p-if')?.value.trim();
+  s.taxePro        = document.getElementById('p-tp')?.value.trim();
+  s.cnss           = document.getElementById('p-cnss')?.value.trim();
+  s.cimr           = document.getElementById('p-cimr')?.value.trim();
+  s.capital        = document.getElementById('p-capital')?.value;
+  s.dateCreation   = document.getElementById('p-datecrea')?.value;
+  s.adresse        = document.getElementById('p-adresse')?.value.trim();
+  s.ville          = document.getElementById('p-ville')?.value.trim();
+  s.tel            = document.getElementById('p-tel')?.value.trim();
+  s.email          = document.getElementById('p-email')?.value.trim();
+  s.banqueDom      = document.getElementById('p-banque')?.value.trim();
+  s.rib            = document.getElementById('p-rib')?.value.trim();
+  s.facPrefix      = document.getElementById('p-facpfx')?.value.trim()||'FAC';
+  s.achPrefix      = document.getElementById('p-achpfx')?.value.trim()||'BC';
+  s.mention        = document.getElementById('p-mention')?.value.trim();
+  DB.setObj('settings',s);
+  toast('Identification société enregistrée ✓','success');
+}
+
+function saveParametresTVA(){
+  const s=DB.getObj('settings',{});
+  s.tvaRegime      = document.getElementById('p-tva-regime')?.value;
+  s.tvaTaux        = +document.getElementById('p-tva-taux')?.value;
+  s.tvaPeriode     = document.getElementById('p-tva-periode')?.value;
+  s.tvaNumero      = document.getElementById('p-tva-num')?.value.trim();
+  s.tvaOption      = document.getElementById('p-tva-option')?.value;
+  DB.setObj('settings',s);
+  toast('Régime TVA enregistré ✓','success');
+  renderParametres();
+}
+
+function resetSection(section){
+  const labels={ventes:'toutes les factures de vente et chargements vendeurs',stock:'les stocks (remis à 0) et mouvements',tresorerie:'toutes les opérations de caisse et de banque'};
+  if(!confirm(`⚠️ Confirmer : supprimer ${labels[section]} ?\n\nCette action est irréversible.`))return;
+  if(section==='ventes'){
+    DB.set('ventes',[]);
+    DB.set('vendeurCharges',[]);
+    toast('Ventes et chargements vidés','success');
+  } else if(section==='stock'){
+    const prods=DB.get('produits').map(p=>({...p,stock:0}));
+    DB.set('produits',prods);
+    DB.set('mouvements',[]);
+    toast('Stock remis à zéro','success');
+  } else if(section==='tresorerie'){
+    DB.set('caisse',[]);
+    DB.set('banque',[]);
+    toast('Caisse et banque vidées','success');
+  }
+  renderParametres();
+}
+
+function resetTotal(){
+  if(!confirm('⚠️ ATTENTION — Réinitialisation TOTALE\n\nToutes les données seront supprimées (produits, clients, ventes, stock, caisse, banque, fournisseurs, achats, mouvements, chargements).\n\nLes utilisateurs seront conservés.\n\nUn backup va être exporté avant. Continuer ?'))return;
+  // Export backup d'abord
+  exportAllData();
+  setTimeout(()=>{
+    if(!confirm('Backup exporté. Confirmer définitivement la réinitialisation ?'))return;
+    ['produits','categories','clients','fournisseurs','ventes','achats','mouvements','caisse','banque','vendeurCharges'].forEach(k=>DB.set(k,[]));
+    DB.setObj('settings',{});
+    toast('Application réinitialisée — Reconnectez-vous','success');
+    setTimeout(()=>renderParametres(),500);
+  },800);
+}
+
+// ====================== EXPORT / IMPORT ALL DATA ======================
+function exportAllData(){
+  const data={};
+  KEYS.forEach(k=>data[k]=MEM[k]);
+  data._exportDate=new Date().toISOString();
+  data._device=DEVICE;
+  const blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'});
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(blob);
+  a.download=`cafegest_backup_${today()}.json`;
+  a.click();
+  toast('Backup exporté avec succès');
+}
+
+function showImportModal(){
+  openModal('Importer des Données',`
+    <div class="alert alert-warning">⚠️ <strong>Attention:</strong> L'import remplacera toutes les données actuelles sur tous les appareils.</div>
+    <div class="form-group">
+      <label>Fichier JSON (backup CaféGest)</label>
+      <input type="file" id="import-file" accept=".json" style="padding:10px;cursor:pointer">
+    </div>
+    <div id="import-preview" style="margin-top:10px"></div>
+  `,`<button class="btn btn-ghost" onclick="closeModal()">Annuler</button><button class="btn btn-primary" onclick="importData()">⬆ Importer</button>`);
+  document.getElementById('import-file').addEventListener('change',e=>{
+    const f=e.target.files[0];
+    if(!f)return;
+    const reader=new FileReader();
+    reader.onload=ev=>{
+      try{
+        const d=JSON.parse(ev.target.result);
+        document.getElementById('import-preview').innerHTML=`<div class="alert alert-success">✅ Fichier valide — Export du ${d._exportDate?new Date(d._exportDate).toLocaleString('fr-FR'):'?'} depuis ${d._device||'?'}<br>Produits: ${(d.produits||[]).length} | Clients: ${(d.clients||[]).length} | Ventes: ${(d.ventes||[]).length}</div>`;
+      }catch(e){document.getElementById('import-preview').innerHTML=`<div class="alert alert-danger">❌ Fichier JSON invalide</div>`;}
+    };
+    reader.readAsText(f);
+  });
+}
+
+function importData(){
+  const file=document.getElementById('import-file')?.files[0];
+  if(!file){toast('Sélectionnez un fichier','error');return}
+  const reader=new FileReader();
+  reader.onload=async e=>{
+    try{
+      const d=JSON.parse(e.target.result);
+      KEYS.forEach(k=>{if(d[k]!==undefined)MEM[k]=d[k];});
+      await Promise.all(KEYS.map(k=>saveToCloud(k)));
+      closeModal();
+      toast('Import réussi — données synchronisées sur tous les appareils','success');
+      renderCurrentPage();
+    }catch(err){toast('Erreur lors de l\'import','error');}
+  };
+  reader.readAsText(file);
+}
+
+// ====================== INIT ======================
+document.querySelectorAll('.nav-item').forEach(el=>{
+  el.addEventListener('click',()=>navigate(el.dataset.page));
+});
+document.getElementById('modal-overlay').addEventListener('click',e=>{
+  if(e.target===document.getElementById('modal-overlay'))closeModal();
+});
+document.getElementById('topbar-date').textContent=new Date().toLocaleDateString('fr-FR',{weekday:'long',year:'numeric',month:'long',day:'numeric'});
+
+// Boot: charger depuis le cloud, puis afficher login
+(async()=>{
+  const loadingMsg=document.getElementById('loading-msg');
+  document.getElementById('loading-overlay').classList.remove('hidden');
+  try{
+    loadingMsg.textContent='Chargement des données partagées…';
+    await loadFromCloud();
+    loadingMsg.textContent='Prêt…';
+    initDemoData();
+    initDefaultUsers();
+    document.getElementById('loading-overlay').classList.add('hidden');
+    // Show login screen
+    document.getElementById('login-screen').classList.remove('hidden');
+    setSyncStatus('ok','Prêt — Connexion requise');
+  }catch(err){
+    loadingMsg.textContent='Mode local';
+    setTimeout(()=>{
+      initDemoData();
+      initDefaultUsers();
+      document.getElementById('loading-overlay').classList.add('hidden');
+      document.getElementById('login-screen').classList.remove('hidden');
+      setSyncStatus('err','Hors ligne');
+    },2000);
+  }
+})();
+</script>
+</body>
+</html>
